@@ -5,12 +5,13 @@
 # SABI PING · سابی پینگ
 
 **عبور هوشمند از فیلتر، فقط با یک لمس**<br>
-<sub>Smart multi-engine VPN for Android</sub>
+<sub>Smart multi-engine VPN for Android &amp; Windows</sub>
 
 <p>
 <a href="https://github.com/sabi-karami/SABI-PING/releases/latest"><img src="https://img.shields.io/github/v/release/sabi-karami/SABI-PING?style=for-the-badge&color=7C3AED&label=release" alt="release"></a>
 <a href="https://github.com/sabi-karami/SABI-PING/releases"><img src="https://img.shields.io/github/downloads/sabi-karami/SABI-PING/total?style=for-the-badge&color=FF3D9A" alt="downloads"></a>
 <img src="https://img.shields.io/badge/Android-7.0%2B-34D399?style=for-the-badge&logo=android&logoColor=white" alt="android">
+<img src="https://img.shields.io/badge/Windows-10%20%7C%2011-22D3EE?style=for-the-badge&logo=windows&logoColor=white" alt="windows">
 <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-5EEAFF?style=for-the-badge" alt="license"></a>
 <a href="https://t.me/sahebkarami"><img src="https://img.shields.io/badge/Telegram-Saheb%20Karami-2AABEE?style=for-the-badge&logo=telegram&logoColor=white" alt="telegram"></a>
 </p>
@@ -68,6 +69,20 @@
 | مطمئن نیستید؟ | `SABI-PING-<نسخه>-universal.apk` (روی همه نصب می‌شود) |
 
 نیازمند اندروید ۷ یا بالاتر. اگر مطمئن نیستید، اول نسخهٔ `arm64-v8a` را امتحان کنید.
+
+### 🪟 نسخهٔ ویندوز (SABI PING Desktop)
+
+| نوع | فایل |
+|---|---|
+| نصب‌کننده (پیشنهادی) | `SABI-PING-<نسخه>-windows-x64-setup.exe` |
+| نسخهٔ قابل حمل (بدون نصب) | `SABI-PING-<نسخه>-windows-x64-portable.zip` |
+
+- موتورها: **Xray** (VLESS / VMess / Trojan / Shadowsocks با Reality، XHTTP، WS و gRPC)، **Psiphon** و **Tor** (با پل‌های Snowflake / obfs4 / Meek)
+- حالت خودکار: همهٔ موتورها را به ترتیب امتحان می‌کند و از بین سرورها، کم‌پینگ‌ترین را خودکار انتخاب می‌کند
+- دو حالت اتصال: **پروکسی سیستم** (بدون نیاز به دسترسی مدیر) و **VPN کامل (TUN)** برای تمام برنامه‌ها
+- دریافت سرورهای رایگان، Paste از کلیپ‌بورد، لینک اشتراک و تست پینگ همزمان
+- عبور مستقیم سایت‌های ایرانی، رابط فارسی و انگلیسی
+- نیازمند ویندوز ۱۰ یا ۱۱ (۶۴ بیتی)
 
 > 🔒 فقط از صفحهٔ رسمی Releases همین مخزن دانلود کنید. همهٔ نسخه‌ها با کلید امضای اختصاصی سابی پینگ امضا شده‌اند و نسخه‌های دستکاری‌شده اجرا نمی‌شوند.
 
@@ -139,6 +154,17 @@
 ## 📥 Download
 
 Get the latest build from **[Releases](https://github.com/sabi-karami/SABI-PING/releases/latest)**: `arm64-v8a` for most phones, `armeabi-v7a` for older 32-bit phones, or `universal` if unsure. Android 7.0+.
+
+### 🪟 Windows (SABI PING Desktop)
+
+Download `SABI-PING-<version>-windows-x64-setup.exe` (installer) or the `portable.zip` from **[Releases](https://github.com/sabi-karami/SABI-PING/releases/latest)**. Windows 10/11 x64.
+
+- Engines: **Xray** (VLESS / VMess / Trojan / Shadowsocks incl. Reality, XHTTP, WS, gRPC), **Psiphon** and **Tor** (Snowflake / obfs4 / Meek bridges)
+- Auto mode tries each engine in turn and load-balances across the lowest-ping servers
+- **System proxy** mode (no admin needed) or **Full VPN (TUN)** for every app
+- Free server lists, clipboard import, subscriptions, parallel ping tests, Iran bypass, Persian & English UI
+
+The desktop source lives in [`desktop/`](desktop) (Tauri + Rust).
 
 ## 🔏 Privacy
 

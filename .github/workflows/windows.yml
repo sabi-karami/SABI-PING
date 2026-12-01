@@ -63,6 +63,8 @@ jobs:
       - name: Build
         working-directory: desktop
         run: npx tauri build
+      - name: Self-test engine configs
+        run: bash desktop/ci/selftest.sh
       - name: Package installer and portable zip
         id: pkg
         run: |

@@ -446,10 +446,7 @@ fn socks_latency(port: u16, timeout: Duration) -> Option<u32> {
     Some(t0.elapsed().as_millis().max(1) as u32)
 }
 
-fn test_batch(app: &AppHandle, state: &AppState, outs: &[Value], offset: usize) -> Vec<Option<u32>> {
-    if outs.is_empty() {
-        return vec![];
-    }
+fn test_config(outs: &[Value], offset: usize) -> Value {
     let mut inbounds = vec![];
     let mut outbounds = vec![];
     let mut rules = vec![];
@@ -461,7 +458,14 @@ fn test_batch(app: &AppHandle, state: &AppState, outs: &[Value], offset: usize) 
         outbounds.push(o);
         rules.push(json!({"type": "field", "inboundTag": [format!("in{i}")], "outboundTag": format!("t{i}")}));
     }
-    let cfg = json!({"log": {"loglevel": "none"}, "inbounds": inbounds, "outbounds": outbounds, "routing": {"rules": rules}});
+    json!({"log": {"loglevel": "none"}, "inbounds": inbounds, "outbounds": outbounds, "routing": {"rules": rules}})
+}
+
+fn test_batch(app: &AppHandle, state: &AppState, outs: &[Value], offset: usize) -> Vec<Option<u32>> {
+    if outs.is_empty() {
+        return vec![];
+    }
+    let cfg = test_config(outs, offset);
     let dir = data_dir(app);
     let path = dir.join(format!("xray-test-{offset}.json"));
     if std::fs::write(&path, cfg.to_string()).is_err() {
@@ -840,7 +844,30 @@ fn engine_versions(app: AppHandle) -> String {
     std::fs::read_to_string(engines_dir(&app).join("VERSIONS.txt")).unwrap_or_default()
 }
 
+/// `sabi-ping --dump-configs <dir> <outbounds.json>` writes the generated engine
+/// configs so CI can validate them with the real `xray -test` / `sing-box check`.
+fn dump_configs(dir: &str, outbounds: &str) -> std::io::Result<()> {
+    let dir = PathBuf::from(dir);
+    std::fs::create_dir_all(&dir)?;
+    let ups: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(outbounds)?).unwrap_or_default();
+    let n = ups.len().min(30);
+    std::fs::write(dir.join("xray-balancer.json"), serde_json::to_string_pretty(&xray_config(&ups[..n], true)).unwrap())?;
+    if n > 0 {
+        std::fs::write(dir.join("xray-single.json"), serde_json::to_string_pretty(&xray_config(&ups[..1], false)).unwrap())?;
+    }
+    let tor = vec![json!({"protocol": "socks", "settings": {"servers": [{"address": "127.0.0.1", "port": TOR_PORT}]}})];
+    std::fs::write(dir.join("xray-tor.json"), serde_json::to_string_pretty(&xray_config(&tor, true)).unwrap())?;
+    std::fs::write(dir.join("xray-test.json"), serde_json::to_string_pretty(&test_config(&ups[..ups.len().min(120)], 0)).unwrap())?;
+    std::fs::write(dir.join("sing-box.json"), serde_json::to_string_pretty(&singbox_config()).unwrap())?;
+    Ok(())
+}
+
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() >= 4 && args[1] == "--dump-configs" {
+        let code = if dump_configs(&args[2], &args[3]).is_ok() { 0 } else { 1 };
+        std::process::exit(code);
+    }
     win::clear_stale_proxy(HTTP_PORT);
     tauri::Builder::default()
         .manage(AppState::default())
