@@ -18,7 +18,7 @@ concurrency:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     defaults:
       run:
         shell: bash
@@ -55,6 +55,29 @@ jobs:
           cat "$E/VERSIONS.txt"
           (cd "$E" && sha256sum $(find . -type f -name '*.exe') > SHA256SUMS.txt && cat SHA256SUMS.txt)
           find "$E" -type f | head -40
+      - name: Cache Geph client
+        id: gephcache
+        uses: actions/cache@v4
+        with:
+          path: geph-out
+          key: geph5-client-cf2d90f-win-x64-v1
+      - name: Build Geph client (geph5-client v0.5.5)
+        if: steps.gephcache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none https://github.com/geph-official/geph5.git geph-src
+          cd geph-src && (git checkout cf2d90f || git checkout geph5-client-v0.5.5 || true)
+          cargo build --release -p geph5-client --bin geph5-client
+          mkdir -p ../geph-out && cp target/release/geph5-client.exe ../geph-out/
+      - name: Add Geph to engines
+        run: |
+          E=desktop/src-tauri/engines
+          if [ -f geph-out/geph5-client.exe ]; then
+            mkdir -p "$E/geph" && cp geph-out/geph5-client.exe "$E/geph/"
+            echo "geph5-client v0.5.5 (cf2d90f)" >> "$E/VERSIONS.txt"
+            (cd "$E" && sha256sum $(find . -type f -name '*.exe') > SHA256SUMS.txt)
+          else echo "::warning::Geph client not built; Geph engine will show as not installed"; fi
       - name: Install Tauri CLI and icons
         working-directory: desktop
         run: |

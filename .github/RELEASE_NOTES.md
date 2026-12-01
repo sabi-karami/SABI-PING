@@ -1,7 +1,7 @@
 <div align="center">
 <img src="https://raw.githubusercontent.com/sabi-karami/SABI-PING/main/docs/images/logo.png" width="96" alt="SABI PING">
 
-## SABI PING · سابی پینگ
+## SABI PING · صابی پینگ
 </div>
 
 <div dir="rtl">

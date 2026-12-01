@@ -70,7 +70,7 @@ internal fun LicensesDialog(onDismiss: () -> Unit) {
             Text(
                 homeText(
                     "SABI PING is free software under AGPL-3.0. Full source:",
-                    "سابی پینگ نرم‌افزار آزاد با مجوز AGPL-3.0 است. کد کامل:",
+                    "صابی پینگ نرم‌افزار آزاد با مجوز AGPL-3.0 است. کد کامل:",
                 ),
                 color = UacColors.TextSecondary,
                 fontSize = 12.sp,

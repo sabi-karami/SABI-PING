@@ -129,7 +129,7 @@ fun MenuRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> U
     }
 }
 
-/** Brand wordmark (mark + SABI PING + سابی پینگ) on its black tile, with the version: top of About. */
+/** Brand wordmark (mark + SABI PING + صابی پینگ) on its black tile, with the version: top of About. */
 @Composable
 internal fun BrandWordmarkCard() {
     val sx = LocalSx.current
@@ -139,7 +139,7 @@ internal fun BrandWordmarkCard() {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         androidx.compose.foundation.Image(
-            androidx.compose.ui.res.painterResource(com.uacspoofer.mobile.R.drawable.brand_wordmark), "SABI PING · سابی پینگ",
+            androidx.compose.ui.res.painterResource(com.uacspoofer.mobile.R.drawable.brand_wordmark), "SABI PING · صابی پینگ",
             Modifier.height(170.dp),
         )
         Spacer(Modifier.height(6.dp))
@@ -160,7 +160,7 @@ internal fun AppIdentityRow() {
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            SText("سابی پینگ", size = 18.sp, weight = FontWeight.Bold)
+            SText("صابی پینگ", size = 18.sp, weight = FontWeight.Bold)
             SText("SABI PING · نسخه‌ی ${BuildConfig.VERSION_NAME}", size = 12.5.sp, color = sx.textDim, ltr = false)
             Spacer(Modifier.height(3.dp))
             MadeWithLoveLine(size = 12.sp)

@@ -142,7 +142,7 @@ class GameDnsVpnService : VpnService() {
         val n: Notification = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_uac)
             .setContentTitle("DNS بازی روشن است")
-            .setContentText("فقط DNS از سابی پینگ می‌گذرد · $primary")
+            .setContentText("فقط DNS از صابی پینگ می‌گذرد · $primary")
             .setOngoing(true)
             .setContentIntent(open)
             .addAction(0, "خاموش", stop)

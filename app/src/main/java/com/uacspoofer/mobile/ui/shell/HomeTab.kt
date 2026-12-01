@@ -191,7 +191,7 @@ private fun HomeHero(state: ConnectionState, topInset: Dp, onPrimary: () -> Unit
                     Modifier.size(30.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)),
                 )
                 Spacer(Modifier.width(8.dp))
-                SText("سابی پینگ", size = 19.sp, weight = FontWeight.Bold, color = sx.text)
+                SText("صابی پینگ", size = 19.sp, weight = FontWeight.Bold, color = sx.text)
             }
             RoundIconButtonFlat(
                 Icons.Outlined.Palette,

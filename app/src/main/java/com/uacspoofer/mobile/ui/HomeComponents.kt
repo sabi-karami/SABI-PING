@@ -245,7 +245,7 @@ internal fun HomeHeader(
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
-                    homeText("SABI PING", "سابی پینگ"),
+                    homeText("SABI PING", "صابی پینگ"),
                     color = UacColors.TextPrimary,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.ExtraBold,

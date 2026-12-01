@@ -61,7 +61,7 @@ object AmneziaImport {
         }
         if (wg.isEmpty() && links.isEmpty()) {
             throw WgParseException(
-                "این کلید امنزیا پروتکلی ندارد که سابی پینگ اجرا کند (${unsupported.joinToString()}). " +
+                "این کلید امنزیا پروتکلی ندارد که صابی پینگ اجرا کند (${unsupported.joinToString()}). " +
                     "در سرور امنزیا پروتکل WireGuard یا XRay را فعال کنید.",
             )
         }

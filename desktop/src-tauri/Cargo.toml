@@ -1,6 +1,6 @@
 [package]
 name = "sabi-ping"
-version = "1.0.0"
+version = "1.0.1"
 description = "SABI PING Desktop — multi-engine VPN for Windows"
 authors = ["Saheb Karami <sahebkarami@gmail.com>"]
 license = "AGPL-3.0-or-later"
@@ -15,6 +15,13 @@ tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ureq = { version = "2", features = ["socks-proxy"] }
+x25519-dalek = { version = "2", features = ["static_secrets"] }
+rand_core = { version = "0.6", features = ["getrandom"] }
+base64 = "0.22"
+md5 = "0.7"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+rqrr = "0.8"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.52"

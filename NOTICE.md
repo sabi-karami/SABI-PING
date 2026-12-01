@@ -1,6 +1,6 @@
 # Notice
 
-**SABI PING (سابی پینگ) for Android** — Copyright (C) 2026 Saheb Karami.
+**SABI PING (صابی پینگ) for Android** — Copyright (C) 2026 Saheb Karami.
 Licensed under the GNU Affero General Public License v3.0 (see `LICENSE`).
 
 This program is a modified version of Blackdey (https://github.com/luciferee6ih/blackdey),

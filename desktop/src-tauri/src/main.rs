@@ -3,13 +3,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager};
@@ -23,6 +24,10 @@ const TOR_PORT: u16 = 19150;
 const PSI_SOCKS_PORT: u16 = 10818;
 const PSI_HTTP_PORT: u16 = 10819;
 const TEST_BASE_PORT: u16 = 31000;
+const PRE_PORT: u16 = 10828;
+const GEPH_PORT: u16 = 10838;
+const GEPH_CTRL_PORT: u16 = 10839;
+const GEPH_REG_PORT: u16 = 10849;
 const NO_WINDOW: u32 = 0x0800_0000;
 
 const PSIPHON_PUBKEY: &str = "MIICIDANBgkqhkiG9w0BAQEFAAOCAg0AMIICCAKCAgEAt7Ls+/39r+T6zNW7GiVpJfzq/xvL9SBH5rIFnk0RXYEYavax3WS6HOD35eTAqn8AniOwiH+DOkvgSKF2caqk/y1dfq47Pdymtwzp9ikpB1C5OfAysXzBiwVJlCdajBKvBZDerV1cMvRzCKvKwRmvDmHgphQQ7WfXIGbRbmmk6opMBh3roE42KcotLFtqp0RRwLtcBRNtCdsrVsjiI1Lqz/lH+T61sGjSjQ3CHMuZYSQJZo/KrvzgQXpkaCTdbObxHqb6/+i1qaVOfEsvjoiyzTxJADvSytVtcTjijhPEV6XskJVHE1Zgl+7rATr/pDQkw6DPCNBS1+Y6fy7GstZALQXwEDN/qhQI9kWkHijT8ns+i1vGg00Mk/6J75arLhqcodWsdeG/M/moWgqQAnlZAGVtJI1OgeF5fsPpXu4kctOfuZlGjVZXQNW34aOzm8r8S0eVZitPlbhcPiR4gT/aSMz/wd8lZlzZYsje/Jr8u/YtlwjjreZrGRmG8KMOzukV3lLmMppXFMvl4bxv6YFEmIuTsOhbLTwFgh7KYNjodLj/LsqRVfwz31PgWQFTEPICV7GCvgVlPRxnofqKSjgTWI4mxDhBpVcATvaoBl1L/6WLbFvBsoAUBItWwctO2xalKxF5szhGm8lccoc5MZr8kfE0uxMgsxz4er68iCID+rsCAQM=";
@@ -52,6 +57,8 @@ struct AppState {
     shared: Arc<Mutex<Shared>>,
     session: Mutex<Session>,
     testing: Mutex<()>,
+    aux: Mutex<Vec<(String, Child)>>,
+    speed: Arc<Mutex<SpeedState>>,
 }
 
 fn now_secs() -> u64 {
@@ -308,30 +315,58 @@ fn alive(state: &AppState, tag: &str) -> bool {
 
 // ───────────────────────────── configs ─────────────────────────────
 
-fn xray_config(upstreams: &[Value], bypass_iran: bool) -> Value {
+/// Options of the local Xray hub (the socks/http entry every engine sits behind).
+#[derive(Default)]
+struct HubOpts {
+    bypass_iran: bool,
+    extra_outbounds: Vec<Value>,
+    extra_rules: Vec<Value>,
+    direct_domains: Vec<String>,
+    lan_port: Option<u16>,
+}
+
+fn xray_config(upstreams: &[Value], o: &HubOpts) -> Value {
     let mut outbounds: Vec<Value> = upstreams
         .iter()
         .enumerate()
-        .map(|(i, o)| {
-            let mut o = o.clone();
-            o["tag"] = json!(format!("p{i}"));
-            o
+        .map(|(i, u)| {
+            let mut u = u.clone();
+            u["tag"] = json!(format!("p{i}"));
+            u
         })
         .collect();
+    outbounds.extend(o.extra_outbounds.iter().cloned());
     outbounds.push(json!({"tag": "direct", "protocol": "freedom"}));
     outbounds.push(json!({"tag": "block", "protocol": "blackhole"}));
     let sniff = json!({"enabled": true, "destOverride": ["http", "tls", "quic"], "routeOnly": true});
     let mut rules = vec![json!({"type": "field", "ip": ["geoip:private"], "outboundTag": "direct"})];
-    if bypass_iran {
+    let domains: Vec<String> = o
+        .direct_domains
+        .iter()
+        .map(|d| d.trim().trim_start_matches('.').to_lowercase())
+        .filter(|d| !d.is_empty() && d.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-'))
+        .take(500)
+        .map(|d| format!("domain:{d}"))
+        .collect();
+    if !domains.is_empty() {
+        rules.push(json!({"type": "field", "domain": domains, "outboundTag": "direct"}));
+    }
+    if o.bypass_iran {
         rules.push(json!({"type": "field", "domain": ["geosite:category-ir", "regexp:\\.ir$"], "outboundTag": "direct"}));
         rules.push(json!({"type": "field", "ip": ["geoip:ir"], "outboundTag": "direct"}));
     }
+    rules.extend(o.extra_rules.iter().cloned());
+    let mut inbounds = vec![
+        json!({"tag": "socks", "listen": "127.0.0.1", "port": SOCKS_PORT, "protocol": "socks", "settings": {"udp": true}, "sniffing": sniff}),
+        json!({"tag": "http", "listen": "127.0.0.1", "port": HTTP_PORT, "protocol": "http", "sniffing": sniff}),
+    ];
+    if let Some(p) = o.lan_port {
+        inbounds.push(json!({"tag": "lan-socks", "listen": "0.0.0.0", "port": p, "protocol": "socks", "settings": {"udp": true}, "sniffing": sniff}));
+        inbounds.push(json!({"tag": "lan-http", "listen": "0.0.0.0", "port": p.wrapping_add(1), "protocol": "http", "sniffing": sniff}));
+    }
     let mut cfg = json!({
         "log": {"loglevel": "warning"},
-        "inbounds": [
-            {"tag": "socks", "listen": "127.0.0.1", "port": SOCKS_PORT, "protocol": "socks", "settings": {"udp": true}, "sniffing": sniff},
-            {"tag": "http", "listen": "127.0.0.1", "port": HTTP_PORT, "protocol": "http", "sniffing": sniff}
-        ],
+        "inbounds": inbounds,
         "outbounds": outbounds,
         "routing": {"domainStrategy": "AsIs", "rules": rules}
     });
@@ -350,7 +385,127 @@ fn xray_config(upstreams: &[Value], bypass_iran: bool) -> Value {
     cfg
 }
 
-fn singbox_config() -> Value {
+/// Direct (no server): Xray freedom outbounds whose TCP is reshaped by `finalmask`
+/// fragment masks, the same four ClientHello presets as the Android engine.
+fn direct_upstreams(preset: &str) -> Vec<Value> {
+    let presets: [(&str, &str, Vec<&str>, Vec<&str>, u32); 4] = [
+        ("record-small", "tlshello", vec!["6", "98", "48-96"], vec!["0"], 7),
+        ("record-medium", "tlshello", vec!["48-128"], vec!["0"], 6),
+        ("tcp-small", "1-1", vec!["32-64"], vec!["1-2"], 6),
+        ("tcp-medium", "1-1", vec!["80-160"], vec!["1-2"], 5),
+    ];
+    let make = |p: &(&str, &str, Vec<&str>, Vec<&str>, u32)| {
+        json!({
+            "protocol": "freedom",
+            "settings": {},
+            "streamSettings": {
+                "finalmask": {"tcp": [{"type": "fragment", "settings": {"packets": p.1, "lengths": p.2, "delays": p.3, "maxSplit": p.4.to_string()}}]},
+                "sockopt": {"domainStrategy": "ForceIPv4", "happyEyeballs": {"tryDelayMs": 300, "prioritizeIPv6": false, "interleave": 4, "maxConcurrentTry": 20}}
+            }
+        })
+    };
+    let picked: Vec<Value> = presets.iter().filter(|p| p.0 == preset).map(make).collect();
+    if picked.is_empty() {
+        presets.iter().map(make).collect()
+    } else {
+        picked
+    }
+}
+
+fn udp_noise_outbound() -> Value {
+    let noise: Vec<Value> = (0..24).map(|_| json!({"rand": "1200-1230", "delay": "10"})).collect();
+    json!({
+        "tag": "direct-udp-noise",
+        "protocol": "freedom",
+        "settings": {},
+        "streamSettings": {
+            "sockopt": {"domainStrategy": "ForceIPv4"},
+            "finalmask": {"udp": [{"type": "noise", "settings": {"reset": "28", "noise": noise}}]}
+        }
+    })
+}
+
+#[derive(Deserialize, Serialize, Clone, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct WgSpec {
+    private_key: String,
+    addresses: Vec<String>,
+    peer_public_key: String,
+    preshared_key: String,
+    endpoint: String,
+    reserved: Vec<u8>,
+    mtu: u32,
+    junk: bool,
+    keep_alive: u32,
+}
+
+/// Xray WireGuard outbound (WARP, Windscribe, imported .conf). `junk` sends a few random
+/// 40-70 byte packets before each flow (Windscribe's "Iran junk packets").
+fn wg_outbound(w: &WgSpec) -> (Value, Vec<Value>) {
+    let mut peer = json!({"publicKey": w.peer_public_key, "endpoint": w.endpoint, "allowedIPs": ["0.0.0.0/0", "::/0"]});
+    if !w.preshared_key.is_empty() {
+        peer["preSharedKey"] = json!(w.preshared_key);
+    }
+    if w.keep_alive > 0 {
+        peer["keepAlive"] = json!(w.keep_alive);
+    }
+    let v6 = w.addresses.iter().any(|a| a.contains(':'));
+    let mut settings = json!({
+        "secretKey": w.private_key,
+        "address": w.addresses,
+        "peers": [peer],
+        "mtu": if w.mtu == 0 { 1280 } else { w.mtu },
+        "noKernelTun": true,
+        "domainStrategy": if v6 { "ForceIP" } else { "ForceIPv4" }
+    });
+    if w.reserved.len() == 3 {
+        settings["reserved"] = json!(w.reserved);
+    }
+    let mut out = json!({"protocol": "wireguard", "settings": settings});
+    let mut extras = vec![];
+    if w.junk {
+        out["streamSettings"] = json!({"sockopt": {"dialerProxy": "wg-junk"}});
+        let noises: Vec<Value> = (0..4).map(|_| json!({"type": "rand", "packet": "40-70", "delay": "1-3"})).collect();
+        extras.push(json!({"tag": "wg-junk", "protocol": "freedom", "settings": {"domainStrategy": "UseIPv4", "noises": noises}}));
+    }
+    (out, extras)
+}
+
+/// A one-hop Xray that exposes `out` as a local socks port (used under Psiphon).
+fn chain_config(port: u16, out: Value, extras: Vec<Value>) -> Value {
+    let mut out = out;
+    out["tag"] = json!("up");
+    let mut outs = vec![out];
+    outs.extend(extras);
+    outs.push(json!({"tag": "direct", "protocol": "freedom"}));
+    json!({
+        "log": {"loglevel": "warning"},
+        "inbounds": [{"tag": "in", "listen": "127.0.0.1", "port": port, "protocol": "socks", "settings": {"udp": true}}],
+        "outbounds": outs,
+        "routing": {"rules": [{"type": "field", "inboundTag": ["in"], "outboundTag": "up"}]}
+    })
+}
+
+fn singbox_config(bypass_apps: &[String], block_quic: bool) -> Value {
+    let mut procs: Vec<String> = ["xray.exe", "tor.exe", "lyrebird.exe", "conjure-client.exe", "psiphon-tunnel-core.exe", "geph5-client.exe", "sabi-ping.exe", "SABI PING.exe", "SABI-PING.exe"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    for a in bypass_apps {
+        let a = a.trim();
+        if !a.is_empty() && !a.contains(['/', '\\', '"']) && !procs.iter().any(|p| p.eq_ignore_ascii_case(a)) {
+            procs.push(a.to_string());
+        }
+    }
+    let mut rules = vec![
+        json!({"action": "sniff"}),
+        json!({"protocol": "dns", "action": "hijack-dns"}),
+        json!({"ip_is_private": true, "outbound": "direct"}),
+        json!({"process_name": procs, "outbound": "direct"}),
+    ];
+    if block_quic {
+        rules.push(json!({"network": "udp", "port": 443, "action": "reject"}));
+    }
     json!({
         "log": {"level": "warn", "timestamp": true},
         "dns": {
@@ -374,12 +529,7 @@ fn singbox_config() -> Value {
             "auto_detect_interface": true,
             "default_domain_resolver": "local",
             "final": "proxy",
-            "rules": [
-                {"action": "sniff"},
-                {"protocol": "dns", "action": "hijack-dns"},
-                {"ip_is_private": true, "outbound": "direct"},
-                {"process_name": ["xray.exe", "tor.exe", "lyrebird.exe", "conjure-client.exe", "psiphon-tunnel-core.exe", "sabi-ping.exe", "SABI PING.exe", "SABI-PING.exe"], "outbound": "direct"}
-            ]
+            "rules": rules
         }
     })
 }
@@ -515,23 +665,48 @@ fn test_batch(app: &AppHandle, state: &AppState, outs: &[Value], offset: usize) 
 
 // ───────────────────────────── commands ─────────────────────────────
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
 struct StartReq {
     engine: String,
-    #[serde(default)]
     outbounds: Vec<Value>,
-    #[serde(default)]
     mode: String,
     #[serde(default = "yes")]
     bypass_iran: bool,
-    #[serde(default)]
     tor_transport: String,
-    #[serde(default)]
     custom_bridges: String,
+    wg: Option<WgSpec>,
+    direct_preset: String,
+    udp_noise: bool,
+    geph_config: Option<Value>,
+    bypass_apps: Vec<String>,
+    direct_domains: Vec<String>,
+    lan_share: bool,
+    lan_port: u16,
+    block_quic: bool,
+    psiphon_region: String,
 }
 fn yes() -> bool {
     true
+}
+
+fn wait_port(state: &AppState, gen: u64, port: u16, secs: u64, tag: &str) -> Result<(), String> {
+    let t = Instant::now();
+    loop {
+        if generation(state) != gen {
+            return Err("CANCELLED".into());
+        }
+        if port_open(port) {
+            return Ok(());
+        }
+        if !alive(state, tag) {
+            return Err(format!("ENGINE_EXITED:{tag}"));
+        }
+        if t.elapsed() > Duration::from_secs(secs) {
+            return Err(format!("TIMEOUT:{tag}"));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
 }
 
 fn wait_until(state: &AppState, gen: u64, secs: u64, tag: &str, ready: impl Fn(&Shared) -> bool) -> Result<(), String> {
@@ -574,12 +749,43 @@ fn start_blocking(app: &AppHandle, req: StartReq) -> Result<(), String> {
     let data = data_dir(app);
     log_line(&state.shared, "app", &format!("starting {} ({})", req.engine, if req.mode == "tun" { "tun" } else { "proxy" }));
 
+    let mut hub_extra: Vec<Value> = vec![];
+    let mut hub_rules: Vec<Value> = vec![];
     let upstreams: Vec<Value> = match req.engine.as_str() {
         "xray" => {
             if req.outbounds.is_empty() {
                 return Err("NO_SERVERS".into());
             }
             req.outbounds.clone()
+        }
+        "direct" => direct_upstreams(&req.direct_preset),
+        "wireguard" => {
+            let w = req.wg.clone().ok_or("NO_WG")?;
+            if w.private_key.is_empty() || w.peer_public_key.is_empty() || w.endpoint.is_empty() {
+                return Err("NO_WG".into());
+            }
+            let (out, extras) = wg_outbound(&w);
+            hub_extra.extend(extras);
+            vec![out]
+        }
+        "geph" => {
+            let mut cfg = req.geph_config.clone().ok_or("NO_GEPH")?;
+            let gdata = data.join("geph");
+            let _ = std::fs::create_dir_all(&gdata);
+            cfg["socks5_listen"] = json!(format!("127.0.0.1:{GEPH_PORT}"));
+            cfg["control_listen"] = json!(format!("127.0.0.1:{GEPH_CTRL_PORT}"));
+            cfg["control_listen_unix"] = Value::Null;
+            cfg["dry_run"] = json!(false);
+            if cfg["cache"].is_null() {
+                cfg["cache"] = json!(gdata.join("cache.db").to_string_lossy());
+            }
+            let path = data.join("geph.json");
+            std::fs::write(&path, serde_json::to_string_pretty(&cfg).unwrap()).map_err(|e| e.to_string())?;
+            let exe = engines.join("geph").join(exe_name("geph5-client"));
+            let child = spawn(&state, "geph", &exe, &["--config".into(), path.to_string_lossy().into()], &gdata)?;
+            add_child(&state, "geph", child);
+            wait_port(&state, gen, GEPH_PORT, 90, "geph")?;
+            vec![json!({"protocol": "socks", "settings": {"servers": [{"address": "127.0.0.1", "port": GEPH_PORT}]}})]
         }
         "tor" => {
             let tor_root = engines.join("tor");
@@ -634,6 +840,19 @@ fn start_blocking(app: &AppHandle, req: StartReq) -> Result<(), String> {
                 "EmitDiagnosticNotices": false,
                 "InproxyEnabled": false
             });
+            let mut cfg = cfg;
+            if let Some(w) = &req.wg {
+                let (out, extras) = wg_outbound(w);
+                let pcfg = data.join("xray-pre.json");
+                std::fs::write(&pcfg, serde_json::to_string_pretty(&chain_config(PRE_PORT, out, extras)).unwrap()).map_err(|e| e.to_string())?;
+                let child = spawn(&state, "pre", &engines.join(exe_name("xray")), &["run".into(), "-c".into(), pcfg.to_string_lossy().into()], &engines)?;
+                add_child(&state, "pre", child);
+                wait_port(&state, gen, PRE_PORT, 10, "pre")?;
+                cfg["UpstreamProxyURL"] = json!(format!("socks5://127.0.0.1:{PRE_PORT}"));
+            }
+            if !req.psiphon_region.is_empty() {
+                cfg["EgressRegion"] = json!(req.psiphon_region);
+            }
             let path = data.join("psiphon.json");
             std::fs::write(&path, serde_json::to_string_pretty(&cfg).unwrap()).map_err(|e| e.to_string())?;
             let dir = engines.join("psiphon");
@@ -645,8 +864,19 @@ fn start_blocking(app: &AppHandle, req: StartReq) -> Result<(), String> {
         other => return Err(format!("UNKNOWN_ENGINE:{other}")),
     };
 
+    if req.engine == "direct" && req.udp_noise {
+        hub_extra.push(udp_noise_outbound());
+        hub_rules.push(json!({"type": "field", "network": "udp", "outboundTag": "direct-udp-noise"}));
+    }
+    let hub = HubOpts {
+        bypass_iran: req.bypass_iran,
+        extra_outbounds: hub_extra,
+        extra_rules: hub_rules,
+        direct_domains: req.direct_domains.clone(),
+        lan_port: if req.lan_share && req.lan_port > 1024 { Some(req.lan_port) } else { None },
+    };
     let xcfg = data.join("xray.json");
-    std::fs::write(&xcfg, serde_json::to_string_pretty(&xray_config(&upstreams, req.bypass_iran)).unwrap()).map_err(|e| e.to_string())?;
+    std::fs::write(&xcfg, serde_json::to_string_pretty(&xray_config(&upstreams, &hub)).unwrap()).map_err(|e| e.to_string())?;
     let child = spawn(&state, "xray", &engines.join(exe_name("xray")), &["run".into(), "-c".into(), xcfg.to_string_lossy().into()], &engines)?;
     add_child(&state, "xray", child);
     let t = Instant::now();
@@ -663,7 +893,7 @@ fn start_blocking(app: &AppHandle, req: StartReq) -> Result<(), String> {
 
     if req.mode == "tun" {
         let scfg = data.join("sing-box.json");
-        std::fs::write(&scfg, serde_json::to_string_pretty(&singbox_config()).unwrap()).map_err(|e| e.to_string())?;
+        std::fs::write(&scfg, serde_json::to_string_pretty(&singbox_config(&req.bypass_apps, req.block_quic)).unwrap()).map_err(|e| e.to_string())?;
         let sb_dir = data.join("sing-box");
         let _ = std::fs::create_dir_all(&sb_dir);
         let child = spawn(
@@ -809,6 +1039,11 @@ fn is_admin() -> bool {
 }
 
 #[tauri::command]
+fn block_proxy(on: bool) {
+    win::set_proxy(on, 9)
+}
+
+#[tauri::command]
 fn relaunch_admin(app: AppHandle) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let exe = clean_path(exe).to_string_lossy().replace('\'', "''");
@@ -844,6 +1079,651 @@ fn engine_versions(app: AppHandle) -> String {
     std::fs::read_to_string(engines_dir(&app).join("VERSIONS.txt")).unwrap_or_default()
 }
 
+// ───────────────────────── tools for the UI ─────────────────────────
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct HttpReq {
+    method: String,
+    url: String,
+    headers: Vec<(String, String)>,
+    body: Option<String>,
+    /// Dial this IP instead of resolving the host (TLS still uses the URL's host).
+    resolve: Option<String>,
+    /// Go through the running tunnel when it is up.
+    proxy: bool,
+    timeout: u64,
+}
+
+/// Generic HTTPS client for the account APIs (Cloudflare WARP, Windscribe, Speedtest…).
+#[tauri::command]
+async fn http_request(req: HttpReq) -> Result<Value, String> {
+    if !(req.url.starts_with("https://") || req.url.starts_with("http://")) {
+        return Err("BAD_URL".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let secs = if req.timeout == 0 { 20 } else { req.timeout.min(120) };
+        let mut b = ureq::AgentBuilder::new().timeout(Duration::from_secs(secs)).user_agent("SabiPing/1.0");
+        if let Some(ip) = req.resolve.clone().filter(|s| !s.is_empty()) {
+            b = b.resolver(move |addr: &str| -> std::io::Result<Vec<SocketAddr>> {
+                let port = addr.rsplit(':').next().and_then(|p| p.parse::<u16>().ok()).unwrap_or(443);
+                let ip: std::net::IpAddr = ip.parse().map_err(|_| std::io::Error::new(std::io::ErrorKind::Other, "bad ip"))?;
+                Ok(vec![SocketAddr::new(ip, port)])
+            });
+        }
+        if req.proxy && port_open(SOCKS_PORT) {
+            if let Ok(p) = ureq::Proxy::new(format!("socks5://127.0.0.1:{SOCKS_PORT}")) {
+                b = b.proxy(p);
+            }
+        }
+        let agent = b.build();
+        let method = if req.method.is_empty() { "GET".to_string() } else { req.method.to_uppercase() };
+        let mut r = agent.request(&method, &req.url);
+        for (k, v) in &req.headers {
+            r = r.set(k, v);
+        }
+        let resp = match &req.body {
+            Some(body) => r.send_string(body),
+            None => r.call(),
+        };
+        let resp = match resp {
+            Ok(x) => x,
+            Err(ureq::Error::Status(_, x)) => x,
+            Err(e) => return Err(e.to_string()),
+        };
+        let status = resp.status();
+        let mut body = String::new();
+        resp.into_reader().take(8 * 1024 * 1024).read_to_string(&mut body).map_err(|e| e.to_string())?;
+        Ok(json!({"status": status, "body": body}))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Fresh WireGuard (curve25519) key pair, base64.
+#[tauri::command]
+fn wg_keypair() -> Value {
+    use base64::Engine;
+    let secret = x25519_dalek::StaticSecret::random_from_rng(rand_core::OsRng);
+    let public = x25519_dalek::PublicKey::from(&secret);
+    let e = base64::engine::general_purpose::STANDARD;
+    json!({"privateKey": e.encode(secret.to_bytes()), "publicKey": e.encode(public.as_bytes())})
+}
+
+/// Public key of an existing WireGuard private key (for imported .conf files).
+#[tauri::command]
+fn wg_public(private_key: String) -> Result<String, String> {
+    use base64::Engine;
+    let e = base64::engine::general_purpose::STANDARD;
+    let raw = e.decode(private_key.trim()).map_err(|_| "BAD_KEY".to_string())?;
+    let arr: [u8; 32] = raw.try_into().map_err(|_| "BAD_KEY".to_string())?;
+    let secret = x25519_dalek::StaticSecret::from(arr);
+    Ok(e.encode(x25519_dalek::PublicKey::from(&secret).as_bytes()))
+}
+
+#[tauri::command]
+fn md5_hex(text: String) -> String {
+    format!("{:x}", md5::compute(text.as_bytes()))
+}
+
+/// TCP connect latency to many `ip:port` targets at once (clean-IP scanner, server ping).
+#[tauri::command]
+async fn tcp_ping(targets: Vec<String>, timeout_ms: u64) -> Vec<Option<u32>> {
+    let timeout = Duration::from_millis(timeout_ms.clamp(200, 10_000));
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut out = vec![];
+        for chunk in targets.chunks(64) {
+            let handles: Vec<_> = chunk
+                .iter()
+                .cloned()
+                .map(|t| {
+                    std::thread::spawn(move || {
+                        let addr: SocketAddr = t.parse().ok()?;
+                        let t0 = Instant::now();
+                        TcpStream::connect_timeout(&addr, timeout).ok()?;
+                        Some(t0.elapsed().as_millis().max(1) as u32)
+                    })
+                })
+                .collect();
+            out.extend(handles.into_iter().map(|h| h.join().ok().flatten()));
+        }
+        out
+    })
+    .await
+    .unwrap_or_default()
+}
+
+fn dns_latency(server: &str, timeout: Duration) -> Option<u32> {
+    let ip: std::net::IpAddr = server.trim().parse().ok()?;
+    let sock = std::net::UdpSocket::bind(if ip.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" }).ok()?;
+    sock.set_read_timeout(Some(timeout)).ok()?;
+    let id = (now_nanos() & 0xffff) as u16;
+    let mut q = vec![(id >> 8) as u8, id as u8, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+    for label in "www.google.com".split('.') {
+        q.push(label.len() as u8);
+        q.extend_from_slice(label.as_bytes());
+    }
+    q.extend_from_slice(&[0, 0, 1, 0, 1]);
+    let t0 = Instant::now();
+    sock.send_to(&q, SocketAddr::new(ip, 53)).ok()?;
+    let mut buf = [0u8; 1500];
+    loop {
+        let (n, _) = sock.recv_from(&mut buf).ok()?;
+        if n >= 4 && buf[0] == q[0] && buf[1] == q[1] {
+            return Some(t0.elapsed().as_millis().max(1) as u32);
+        }
+        if t0.elapsed() > timeout {
+            return None;
+        }
+    }
+}
+
+fn now_nanos() -> u128 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)
+}
+
+/// Game DNS: real DNS round-trip time of each resolver (best of three).
+#[tauri::command]
+async fn dns_bench(servers: Vec<String>) -> Vec<Option<u32>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let handles: Vec<_> = servers
+            .into_iter()
+            .map(|s| {
+                std::thread::spawn(move || (0..3).filter_map(|_| dns_latency(&s, Duration::from_millis(1500))).min())
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().ok().flatten()).collect()
+    })
+    .await
+    .unwrap_or_default()
+}
+
+fn powershell(script: &str) -> Result<String, String> {
+    let mut cmd = Command::new("powershell");
+    cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script]);
+    #[cfg(windows)]
+    cmd.creation_flags(NO_WINDOW);
+    let out = cmd.output().map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).to_string())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).chars().take(300).collect())
+    }
+}
+
+/// Set (or reset, with an empty list) the DNS servers of every active adapter. Needs admin.
+#[tauri::command]
+async fn set_dns(servers: Vec<String>) -> Result<(), String> {
+    if !win::is_admin() {
+        return Err("NEED_ADMIN".into());
+    }
+    let mut ips = vec![];
+    for s in &servers {
+        let ip: std::net::IpAddr = s.trim().parse().map_err(|_| "BAD_DNS".to_string())?;
+        ips.push(format!("'{ip}'"));
+    }
+    let script = if ips.is_empty() {
+        "Get-NetAdapter | Where-Object Status -eq 'Up' | ForEach-Object { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ResetServerAddresses }; Clear-DnsClientCache".to_string()
+    } else {
+        format!(
+            "Get-NetAdapter | Where-Object Status -eq 'Up' | ForEach-Object {{ Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ServerAddresses @({}) }}; Clear-DnsClientCache",
+            ips.join(",")
+        )
+    };
+    tauri::async_runtime::spawn_blocking(move || powershell(&script).map(|_| ())).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn list_processes() -> Vec<String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let mut cmd = Command::new("tasklist");
+        cmd.args(["/fo", "csv", "/nh"]);
+        #[cfg(windows)]
+        cmd.creation_flags(NO_WINDOW);
+        let Ok(out) = cmd.output() else { return vec![] };
+        let text = String::from_utf8_lossy(&out.stdout).to_string();
+        let mut names: Vec<String> = text
+            .lines()
+            .filter_map(|l| l.split("\",\"").next().map(|s| s.trim_matches('"').to_string()))
+            .filter(|n| n.to_lowercase().ends_with(".exe"))
+            .collect();
+        names.sort_by_key(|n| n.to_lowercase());
+        names.dedup_by(|a, b| a.eq_ignore_ascii_case(b.as_str()));
+        names
+    })
+    .await
+    .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn clipboard_read() -> String {
+    tauri::async_runtime::spawn_blocking(|| powershell("[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Get-Clipboard -Raw").unwrap_or_default())
+        .await
+        .unwrap_or_default()
+}
+
+/// Save a text file (log, report, configs) to the user's Downloads folder and show it.
+#[tauri::command]
+fn save_text(name: String, content: String) -> Result<String, String> {
+    let safe: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || "-_. ".contains(*c)).collect();
+    let safe = if safe.trim().is_empty() { "sabi-ping.txt".to_string() } else { safe };
+    let base = std::env::var("USERPROFILE").map(PathBuf::from).unwrap_or_else(|_| std::env::temp_dir());
+    let dir = if base.join("Downloads").exists() { base.join("Downloads") } else { base };
+    let path = dir.join(safe);
+    std::fs::write(&path, content).map_err(|e| e.to_string())?;
+    let mut cmd = Command::new("explorer");
+    cmd.arg(format!("/select,{}", path.display()));
+    let _ = cmd.spawn();
+    Ok(path.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn qr_svg(text: String) -> Result<String, String> {
+    use qrcode::render::svg;
+    let code = qrcode::QrCode::with_error_correction_level(text.as_bytes(), qrcode::EcLevel::L).map_err(|e| e.to_string())?;
+    Ok(code
+        .render::<svg::Color>()
+        .min_dimensions(260, 260)
+        .dark_color(svg::Color("#111111"))
+        .light_color(svg::Color("#ffffff"))
+        .quiet_zone(true)
+        .build())
+}
+
+fn decode_qr(bytes: &[u8]) -> Result<Vec<String>, String> {
+    let img = image::load_from_memory(bytes).map_err(|e| e.to_string())?.to_luma8();
+    let (w, h) = img.dimensions();
+    let mut prep = rqrr::PreparedImage::prepare_from_greyscale(w as usize, h as usize, |x, y| img.get_pixel(x as u32, y as u32).0[0]);
+    let mut out = vec![];
+    for g in prep.detect_grids() {
+        if let Ok((_, content)) = g.decode() {
+            out.push(content);
+        }
+    }
+    Ok(out)
+}
+
+/// Read QR codes from an image file the user picked (base64 of its bytes).
+#[tauri::command]
+async fn qr_decode(b64: String) -> Result<Vec<String>, String> {
+    use base64::Engine;
+    let raw = base64::engine::general_purpose::STANDARD.decode(b64.trim()).map_err(|_| "BAD_IMAGE".to_string())?;
+    tauri::async_runtime::spawn_blocking(move || decode_qr(&raw)).await.map_err(|e| e.to_string())?
+}
+
+/// Read QR codes visible anywhere on screen (a screenshot of all monitors).
+#[tauri::command]
+async fn qr_scan_screen(app: AppHandle) -> Result<Vec<String>, String> {
+    let path = data_dir(&app).join("screen.png");
+    let p = path.to_string_lossy().replace('\'', "''");
+    tauri::async_runtime::spawn_blocking(move || {
+        let script = format!(
+            "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.SystemInformation]::VirtualScreen; $bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height; $g=[System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Left,$b.Top,0,0,$bmp.Size); $bmp.Save('{p}',[System.Drawing.Imaging.ImageFormat]::Png)"
+        );
+        powershell(&script)?;
+        let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+        let _ = std::fs::remove_file(&path);
+        decode_qr(&bytes)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn lan_ip() -> Option<String> {
+    let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    s.connect("8.8.8.8:80").ok()?;
+    Some(s.local_addr().ok()?.ip().to_string())
+}
+
+#[tauri::command]
+fn set_autostart(on: bool) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+        let (k, _) = RegKey::predef(HKEY_CURRENT_USER)
+            .create_subkey(r"Software\Microsoft\Windows\CurrentVersion\Run")
+            .map_err(|e| e.to_string())?;
+        if on {
+            let exe = clean_path(std::env::current_exe().map_err(|e| e.to_string())?);
+            k.set_value("SABI PING", &format!("\"{}\" --autostart", exe.display())).map_err(|e| e.to_string())?;
+        } else {
+            let _ = k.delete_value("SABI PING");
+        }
+    }
+    let _ = on;
+    Ok(())
+}
+
+#[tauri::command]
+fn get_autostart() -> bool {
+    #[cfg(windows)]
+    {
+        use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+        if let Ok(k) = RegKey::predef(HKEY_CURRENT_USER).open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Run") {
+            return k.get_value::<String, _>("SABI PING").is_ok();
+        }
+    }
+    false
+}
+
+#[tauri::command]
+fn launched_at_startup() -> bool {
+    std::env::args().any(|a| a == "--autostart")
+}
+
+// ───────────────────────────── Geph ─────────────────────────────
+
+fn rpc_call(port: u16, method: &str, params: Value, timeout: Duration) -> Result<Value, String> {
+    let addr: SocketAddr = ([127, 0, 0, 1], port).into();
+    let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(3)).map_err(|e| e.to_string())?;
+    s.set_read_timeout(Some(timeout)).map_err(|e| e.to_string())?;
+    let req = json!({"jsonrpc": "2.0", "method": method, "params": params, "id": 1});
+    s.write_all(format!("{req}\n").as_bytes()).map_err(|e| e.to_string())?;
+    let mut line = String::new();
+    BufReader::new(s).read_line(&mut line).map_err(|e| e.to_string())?;
+    let v: Value = serde_json::from_str(line.trim()).map_err(|e| e.to_string())?;
+    if let Some(err) = v.get("error") {
+        if !err.is_null() {
+            return Err(err["message"].as_str().unwrap_or("error").to_string());
+        }
+    }
+    Ok(v.get("result").cloned().unwrap_or(Value::Null))
+}
+
+/// JSON-RPC to Geph's control port: the running engine, or the sign-up daemon.
+#[tauri::command]
+async fn geph_rpc(daemon: bool, method: String, params: Value, timeout_ms: u64) -> Result<Value, String> {
+    let port = if daemon { GEPH_REG_PORT } else { GEPH_CTRL_PORT };
+    let timeout = Duration::from_millis(timeout_ms.clamp(1000, 60_000));
+    tauri::async_runtime::spawn_blocking(move || rpc_call(port, &method, params, timeout)).await.map_err(|e| e.to_string())?
+}
+
+fn aux_kill(state: &AppState, tag: &str) {
+    let mut a = state.aux.lock().unwrap();
+    for (t, c) in a.iter_mut() {
+        if t == tag {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+    a.retain(|(t, _)| t != tag);
+}
+
+/// A dry-run Geph used only to sign up / sign in (free account puzzle, account code).
+#[tauri::command]
+async fn geph_daemon(app: AppHandle, config: Value) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        aux_kill(&state, "geph-reg");
+        let engines = engines_dir(&app);
+        let data = data_dir(&app);
+        let gdata = data.join("geph");
+        let _ = std::fs::create_dir_all(&gdata);
+        let mut cfg = config;
+        cfg["socks5_listen"] = Value::Null;
+        cfg["control_listen"] = json!(format!("127.0.0.1:{GEPH_REG_PORT}"));
+        cfg["control_listen_unix"] = Value::Null;
+        cfg["dry_run"] = json!(true);
+        cfg["cache"] = json!(gdata.join("reg-cache.db").to_string_lossy());
+        let path = data.join("geph-reg.json");
+        std::fs::write(&path, serde_json::to_string_pretty(&cfg).unwrap()).map_err(|e| e.to_string())?;
+        let exe = engines.join("geph").join(exe_name("geph5-client"));
+        let mut child = spawn(&state, "geph", &exe, &["--config".into(), path.to_string_lossy().into()], &gdata)?;
+        let t = Instant::now();
+        while !port_open(GEPH_REG_PORT) {
+            if let Ok(Some(_)) = child.try_wait() {
+                return Err("ENGINE_EXITED:geph".into());
+            }
+            if t.elapsed() > Duration::from_secs(25) {
+                let _ = child.kill();
+                return Err("TIMEOUT:geph".into());
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        state.aux.lock().unwrap().push(("geph-reg".into(), child));
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn aux_stop(app: AppHandle, tag: String) {
+    aux_kill(&app.state::<AppState>(), &tag);
+}
+
+#[tauri::command]
+fn engine_present(app: AppHandle, name: String) -> bool {
+    let e = engines_dir(&app);
+    match name.as_str() {
+        "geph" => e.join("geph").join(exe_name("geph5-client")).exists(),
+        "tor" => e.join("tor").join("tor").join(exe_name("tor")).exists(),
+        "psiphon" => e.join("psiphon").join(exe_name("psiphon-tunnel-core")).exists(),
+        "sing-box" => e.join(exe_name("sing-box")).exists(),
+        _ => e.join(exe_name("xray")).exists(),
+    }
+}
+
+// ───────────────────────────── speed test ─────────────────────────────
+
+#[derive(Default, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SpeedState {
+    phase: String,
+    mbps: f64,
+    progress: f64,
+    ping: Option<u32>,
+    jitter: Option<u32>,
+    down: Option<f64>,
+    up: Option<f64>,
+    error: Option<String>,
+    via_tunnel: bool,
+    run: u64,
+}
+
+fn speed_agent(timeout: u64) -> (ureq::Agent, bool) {
+    let mut b = ureq::AgentBuilder::new().timeout(Duration::from_secs(timeout)).user_agent("Mozilla/5.0 SabiPing/1.0");
+    let mut via = false;
+    if port_open(SOCKS_PORT) {
+        if let Ok(p) = ureq::Proxy::new(format!("socks5://127.0.0.1:{SOCKS_PORT}")) {
+            b = b.proxy(p);
+            via = true;
+        }
+    }
+    (b.build(), via)
+}
+
+fn nonce(u: &str) -> String {
+    u.replace("%s", &format!("{}", now_nanos() % 1_000_000_000_000))
+}
+
+/// Measured latency of one HTTP GET (server discovery).
+#[tauri::command]
+async fn speed_probe(url: String) -> Option<u32> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (agent, _) = speed_agent(6);
+        let t0 = Instant::now();
+        let r = agent.get(&nonce(&url)).call().ok()?;
+        let _ = r.into_string();
+        Some(t0.elapsed().as_millis().max(1) as u32)
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+struct UploadBody {
+    left: usize,
+    bytes: Arc<AtomicU64>,
+    stop: Arc<AtomicBool>,
+}
+impl Read for UploadBody {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.left == 0 || self.stop.load(Ordering::Relaxed) {
+            return Ok(0);
+        }
+        let n = buf.len().min(self.left).min(64 * 1024);
+        for (i, b) in buf[..n].iter_mut().enumerate() {
+            *b = (i % 251) as u8;
+        }
+        self.left -= n;
+        self.bytes.fetch_add(n as u64, Ordering::Relaxed);
+        Ok(n)
+    }
+}
+
+fn speed_current(sp: &Arc<Mutex<SpeedState>>, run: u64) -> bool {
+    sp.lock().unwrap().run == run
+}
+
+fn measure(sp: &Arc<Mutex<SpeedState>>, run: u64, agent: &ureq::Agent, download: bool, url: &str, ms: u64) -> f64 {
+    let bytes = Arc::new(AtomicU64::new(0));
+    let stop = Arc::new(AtomicBool::new(false));
+    for _ in 0..4 {
+        let (bytes, stop, agent, url) = (bytes.clone(), stop.clone(), agent.clone(), url.to_string());
+        std::thread::spawn(move || {
+            while !stop.load(Ordering::Relaxed) {
+                if download {
+                    match agent.get(&nonce(&url)).call() {
+                        Ok(r) => {
+                            let mut rd = r.into_reader();
+                            let mut buf = vec![0u8; 64 * 1024];
+                            while !stop.load(Ordering::Relaxed) {
+                                match rd.read(&mut buf) {
+                                    Ok(0) | Err(_) => break,
+                                    Ok(n) => {
+                                        bytes.fetch_add(n as u64, Ordering::Relaxed);
+                                    }
+                                }
+                            }
+                        }
+                        Err(_) => std::thread::sleep(Duration::from_millis(300)),
+                    }
+                } else {
+                    let body = UploadBody { left: 8 * 1024 * 1024, bytes: bytes.clone(), stop: stop.clone() };
+                    if agent.post(&nonce(&url)).set("Content-Type", "application/octet-stream").send(body).is_err() {
+                        std::thread::sleep(Duration::from_millis(300));
+                    }
+                }
+            }
+        });
+    }
+    let start = Instant::now();
+    let warm = Duration::from_millis(2000);
+    let total = warm + Duration::from_millis(ms);
+    let mut base: Option<(Duration, u64)> = None;
+    let mut mbps = 0.0;
+    while start.elapsed() < total {
+        std::thread::sleep(Duration::from_millis(100));
+        if !speed_current(sp, run) {
+            break;
+        }
+        let now = start.elapsed();
+        let b = bytes.load(Ordering::Relaxed);
+        if now >= warm {
+            let (t0, b0) = *base.get_or_insert((now, b));
+            let dt = (now - t0).as_secs_f64();
+            if dt > 0.3 {
+                mbps = (b - b0) as f64 * 8.0 / dt / 1e6;
+            }
+        } else if now.as_secs_f64() > 0.3 {
+            mbps = b as f64 * 8.0 / now.as_secs_f64() / 1e6;
+        }
+        let mut s = sp.lock().unwrap();
+        s.mbps = mbps;
+        s.progress = (now.as_secs_f64() / total.as_secs_f64()).min(1.0);
+    }
+    stop.store(true, Ordering::Relaxed);
+    mbps
+}
+
+fn speed_job(sp: Arc<Mutex<SpeedState>>, run: u64, ping_url: String, down_url: String, up_url: String) {
+    let (agent, via) = speed_agent(15);
+    sp.lock().unwrap().via_tunnel = via;
+    let mut samples = vec![];
+    for _ in 0..7 {
+        if !speed_current(&sp, run) {
+            return;
+        }
+        let t0 = Instant::now();
+        if let Ok(r) = agent.get(&nonce(&ping_url)).call() {
+            let _ = r.into_string();
+            samples.push(t0.elapsed().as_millis().max(1) as u32);
+        }
+    }
+    if samples.len() > 1 {
+        samples.remove(0); // first request carries the TLS handshake
+    }
+    if samples.is_empty() {
+        let mut s = sp.lock().unwrap();
+        if s.run == run {
+            s.phase = "error".into();
+            s.error = Some("PING_FAILED".into());
+        }
+        return;
+    }
+    let ping = *samples.iter().min().unwrap();
+    let jitter = if samples.len() > 1 {
+        (samples.windows(2).map(|w| (w[0] as i64 - w[1] as i64).unsigned_abs()).sum::<u64>() / (samples.len() as u64 - 1)) as u32
+    } else {
+        0
+    };
+    {
+        let mut s = sp.lock().unwrap();
+        if s.run != run {
+            return;
+        }
+        s.ping = Some(ping);
+        s.jitter = Some(jitter);
+        s.phase = "download".into();
+    }
+    let down = measure(&sp, run, &agent, true, &down_url, 10_000);
+    {
+        let mut s = sp.lock().unwrap();
+        if s.run != run {
+            return;
+        }
+        s.down = Some(down);
+        s.phase = "upload".into();
+        s.mbps = 0.0;
+    }
+    let up = measure(&sp, run, &agent, false, &up_url, 9_000);
+    let mut s = sp.lock().unwrap();
+    if s.run == run {
+        s.up = Some(up);
+        s.phase = "done".into();
+        s.mbps = 0.0;
+        s.progress = 1.0;
+    }
+}
+
+#[tauri::command]
+fn speed_start(app: AppHandle, ping_url: String, down_url: String, up_url: String) {
+    let sp = app.state::<AppState>().speed.clone();
+    let run = {
+        let mut s = sp.lock().unwrap();
+        let r = s.run + 1;
+        *s = SpeedState { phase: "ping".into(), run: r, ..Default::default() };
+        r
+    };
+    std::thread::spawn(move || speed_job(sp, run, ping_url, down_url, up_url));
+}
+
+#[tauri::command]
+fn speed_status(app: AppHandle) -> SpeedState {
+    app.state::<AppState>().speed.lock().unwrap().clone()
+}
+
+#[tauri::command]
+fn speed_cancel(app: AppHandle) {
+    let sp = app.state::<AppState>().speed.clone();
+    let mut s = sp.lock().unwrap();
+    let r = s.run + 1;
+    *s = SpeedState { phase: "idle".into(), run: r, ..Default::default() };
+}
+
+
 /// `sabi-ping --dump-configs <dir> <outbounds.json>` writes the generated engine
 /// configs so CI can validate them with the real `xray -test` / `sing-box check`.
 fn dump_configs(dir: &str, outbounds: &str) -> std::io::Result<()> {
@@ -851,14 +1731,43 @@ fn dump_configs(dir: &str, outbounds: &str) -> std::io::Result<()> {
     std::fs::create_dir_all(&dir)?;
     let ups: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(outbounds)?).unwrap_or_default();
     let n = ups.len().min(30);
-    std::fs::write(dir.join("xray-balancer.json"), serde_json::to_string_pretty(&xray_config(&ups[..n], true)).unwrap())?;
+    let w = |name: &str, v: &Value| std::fs::write(dir.join(name), serde_json::to_string_pretty(v).unwrap());
+    let iran = HubOpts { bypass_iran: true, direct_domains: vec!["example.com".into()], lan_port: Some(10900), ..Default::default() };
+    w("xray-balancer.json", &xray_config(&ups[..n], &iran))?;
     if n > 0 {
-        std::fs::write(dir.join("xray-single.json"), serde_json::to_string_pretty(&xray_config(&ups[..1], false)).unwrap())?;
+        w("xray-single.json", &xray_config(&ups[..1], &HubOpts::default()))?;
     }
     let tor = vec![json!({"protocol": "socks", "settings": {"servers": [{"address": "127.0.0.1", "port": TOR_PORT}]}})];
-    std::fs::write(dir.join("xray-tor.json"), serde_json::to_string_pretty(&xray_config(&tor, true)).unwrap())?;
-    std::fs::write(dir.join("xray-test.json"), serde_json::to_string_pretty(&test_config(&ups[..ups.len().min(120)], 0)).unwrap())?;
-    std::fs::write(dir.join("sing-box.json"), serde_json::to_string_pretty(&singbox_config()).unwrap())?;
+    w("xray-tor.json", &xray_config(&tor, &iran))?;
+    // Direct: all four fragment presets behind the balancer, plus UDP noise.
+    let noise = HubOpts {
+        bypass_iran: true,
+        extra_outbounds: vec![udp_noise_outbound()],
+        extra_rules: vec![json!({"type": "field", "network": "udp", "outboundTag": "direct-udp-noise"})],
+        ..Default::default()
+    };
+    w("xray-direct.json", &xray_config(&direct_upstreams("auto"), &noise))?;
+    w("xray-direct-one.json", &xray_config(&direct_upstreams("record-small"), &HubOpts::default()))?;
+    // WireGuard (WARP / Windscribe shape) with and without junk packets, and the Psiphon pre-hop.
+    let kp = wg_keypair();
+    let peer = wg_keypair();
+    let spec = WgSpec {
+        private_key: kp["privateKey"].as_str().unwrap_or_default().to_string(),
+        addresses: vec!["172.16.0.2/32".into(), "2606:4700:110:8a36::1/128".into()],
+        peer_public_key: peer["publicKey"].as_str().unwrap_or_default().to_string(),
+        endpoint: "162.159.192.1:2408".into(),
+        reserved: vec![1, 2, 3],
+        mtu: 1280,
+        ..Default::default()
+    };
+    let (o, x) = wg_outbound(&spec);
+    w("xray-wg.json", &xray_config(&[o], &HubOpts { bypass_iran: true, extra_outbounds: x, ..Default::default() }))?;
+    let junk = WgSpec { junk: true, preshared_key: peer["privateKey"].as_str().unwrap_or_default().to_string(), ..spec };
+    let (o, x) = wg_outbound(&junk);
+    w("xray-wg-junk.json", &xray_config(&[o.clone()], &HubOpts { extra_outbounds: x.clone(), ..Default::default() }))?;
+    w("xray-pre-chain.json", &chain_config(PRE_PORT, o, x))?;
+    w("xray-test.json", &test_config(&ups[..ups.len().min(120)], 0))?;
+    w("sing-box.json", &singbox_config(&["chrome.exe".to_string()], true))?;
     Ok(())
 }
 
@@ -872,13 +1781,18 @@ fn main() {
     tauri::Builder::default()
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
-            start, stop, status, logs, probe, test_servers, fetch_text, is_admin, relaunch_admin, open_url, engine_versions
+            start, stop, status, logs, probe, test_servers, fetch_text, is_admin, relaunch_admin, open_url, engine_versions,
+            http_request, wg_keypair, wg_public, md5_hex, tcp_ping, dns_bench, set_dns, list_processes, clipboard_read,
+            save_text, qr_svg, qr_decode, qr_scan_screen, lan_ip, set_autostart, get_autostart, launched_at_startup,
+            geph_rpc, geph_daemon, aux_stop, engine_present, speed_probe, speed_start, speed_status, speed_cancel, block_proxy
         ])
         .build(tauri::generate_context!())
         .expect("failed to start SABI PING")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
-                stop_all(&app.state::<AppState>());
+                let st = app.state::<AppState>();
+                stop_all(&st);
+                aux_kill(&st, "geph-reg");
             }
         });
 }
