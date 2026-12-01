@@ -122,7 +122,7 @@ jobs:
         if: github.ref == 'refs/heads/main'
         run: |
           mkdir /tmp/out && cp app/build/outputs/apk/release/*.apk /tmp/out/
-          cd /tmp/out
+          cd /tmp/out && find . -name "*.apk" -size +95M -delete
           git init -q -b apk-builds
           git -c user.name=sabi-ping-ci -c user.email=ci@users.noreply.github.com add -A
           git -c user.name=sabi-ping-ci -c user.email=ci@users.noreply.github.com commit -qm "APK ${GITHUB_SHA::7}"
