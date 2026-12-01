@@ -45,7 +45,7 @@ export function cleanipPage() {
     const k = (await networkKey()) || "_", l = cleanIps()[k] || [];
     list.innerHTML = "";
     if (!l.length) list.append(row({ icon: "radar", t1: "هنوز اسکنی نشده", t2: "روی «شروع اسکن» بزنید" }));
-    l.forEach((x, i) => list.append(row({ icon: "dns", t1: h("span", { class: "ltr" }, x.ip), t2: i === 0 ? "بهترین" : null, end: fa(x.ms) + " ms", onClick: () => navigator.clipboard?.writeText(x.ip).then(() => toast("کپی شد")) })));
+    l.forEach((x, i) => list.append(row({ icon: "dns", t1: h("span", { class: "en" }, x.ip), t2: i === 0 ? "بهترین" : null, end: fa(x.ms) + " ms", onClick: () => navigator.clipboard?.writeText(x.ip).then(() => toast("کپی شد")) })));
   };
   const scan = async () => {
     if (running) return; running = true;
@@ -90,7 +90,7 @@ export function gamednsPage() {
     const cur = load("gamedns.on", null); list.innerHTML = "";
     for (const d of all()) {
       const ms = res[d.name];
-      list.append(row({ icon: "dns", t1: d.name, t2: h("span", { class: "ltr" }, d.ips.join("  ·  ")), end: cur === d.name ? badge("فعال") : ms === undefined ? null : ms == null ? "—" : fa(ms) + " ms",
+      list.append(row({ icon: "dns", t1: d.name, t2: h("span", { class: "en" }, d.ips.join("  ·  ")), end: cur === d.name ? badge("فعال") : ms === undefined ? null : ms == null ? "—" : fa(ms) + " ms",
         onClick: () => apply(d) }));
     }
   };
@@ -158,10 +158,10 @@ function testerPage(kind) {
     const good = vs.filter((v) => v.ms > 0).length;
     st.textContent = good ? `${fa(good)} حالت کار کرد` : "هیچ حالتی جواب نداد";
     list.innerHTML = "";
-    for (const v of vs) list.append(row({ icon: v.ms > 0 ? "check" : "close", bad: !(v.ms > 0), t1: h("span", { class: "ltr" }, v.label), t2: v.ms > 0 ? fa(v.ms) + " ms" : "ناموفق",
+    for (const v of vs) list.append(row({ icon: v.ms > 0 ? "check" : "close", bad: !(v.ms > 0), t1: h("span", { class: "en" }, v.label), t2: v.ms > 0 ? fa(v.ms) + " ms" : "ناموفق",
       end: v.ms > 0 ? btn("استفاده", (e) => { e.stopPropagation(); use(v); }, "sm") : null }));
   };
-  const body = s ? [card(row({ icon: "server", t1: s.name, t2: h("span", { class: "ltr" }, s.host + ":" + s.port), end: flagImg(ccOf(s)) })),
+  const body = s ? [card(row({ icon: "server", t1: s.name, t2: h("span", { class: "en" }, s.host + ":" + s.port), end: flagImg(ccOf(s)) })),
     h("div", { class: "btnrow" }, btn("شروع آزمایش", run, "", "play")), st, list]
     : [note("اول یک سرور اضافه یا انتخاب کنید.")];
   return kind === "sni"

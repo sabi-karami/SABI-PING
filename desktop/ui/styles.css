@@ -339,3 +339,9 @@ input[type=range] { width: 100%; accent-color: var(--accent); height: 28px; }
 .go2 small { display: block; font-size: calc(11px * var(--fs)); font-weight: 500; opacity: .85; }
 .btnrow { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 4px; }
 .chips.wrap { flex-wrap: wrap; }
+/* each screen is its own stacking context so nothing from a covered screen (e.g. the power button) shows through */
+.screen { isolation: isolate; }
+.screen.covered { visibility: hidden; }
+.page:has(> .fabwrap) { display: flex; flex-direction: column; min-height: 100%; box-sizing: border-box; }
+.page:has(> .fabwrap) > .fabwrap { margin-top: auto; }
+.en { font-family: "Segoe UI", Roboto, system-ui, sans-serif; direction: ltr; unicode-bidi: isolate; }

@@ -1039,8 +1039,14 @@ fn is_admin() -> bool {
 }
 
 #[tauri::command]
+/// Kill switch: point the system proxy at a dead port (9) so proxy-aware apps stop leaking.
+/// Turning it off only clears our own blackhole, never a proxy the user or the tunnel set.
 fn block_proxy(on: bool) {
-    win::set_proxy(on, 9)
+    if on {
+        win::set_proxy(true, 9)
+    } else {
+        win::clear_stale_proxy(9)
+    }
 }
 
 #[tauri::command]

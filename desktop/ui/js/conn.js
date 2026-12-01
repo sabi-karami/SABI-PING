@@ -248,8 +248,8 @@ function stopMonitor() { clearInterval(mon); clearInterval(probeT); clearInterva
 async function dropped(err) {
   stopMonitor();
   const eng = C.engine;
-  if (P().killSwitch) invoke("block_proxy", { on: true }).catch(() => {});
   await invoke("stop").catch(() => {});
+  if (P().killSwitch) await invoke("block_proxy", { on: true }).catch(() => {});
   if (P().reconnect) {
     Object.assign(C, { state: "off" }); emit();
     await sleep(1200);

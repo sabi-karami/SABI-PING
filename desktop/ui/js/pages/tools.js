@@ -163,7 +163,7 @@ export function supportPage() {
 // ───── مجوزها ─────
 export function licensesPage() {
   const el = h("div", { class: "page" });
-  const box = h("div", { class: "card", style: { padding: "16px", whiteSpace: "pre-wrap", direction: "ltr", textAlign: "left", fontSize: ".86em", lineHeight: 1.7, userSelect: "text", maxHeight: "calc(100vh - 260px)", overflowY: "auto" } }, "…");
+  const box = h("div", { class: "card en", style: { padding: "16px", whiteSpace: "pre-wrap", direction: "ltr", textAlign: "left", fontSize: ".86em", lineHeight: 1.7, userSelect: "text", maxHeight: "calc(100vh - 260px)", overflowY: "auto" } }, "…");
   const show = (f) => fetch("assets/licenses/" + f).then((r) => (r.ok ? r.text() : Promise.reject())).then((t) => (box.textContent = t)).catch(() => (box.textContent = "Not available."));
   el.append(header("مجوزها و کد منبع"), sub("صابی پینگ نرم‌افزار آزاد با مجوز AGPL-3.0 است. کد کامل: github.com/sabi-karami/SABI-PING"),
     chips([{ id: "NOTICE.md", label: "Notice" }, { id: "THIRD_PARTY_NOTICES.md", label: "Third-party" }, { id: "AGPL-3.0.txt", label: "AGPL-3.0" }], "NOTICE.md", show, "soft"), h("div", { style: { height: "10px" } }), box);

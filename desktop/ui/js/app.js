@@ -60,18 +60,21 @@ function showTab(id) {
 }
 function go(route) {
   const b = routeBuilder(route); if (!b) { console.warn("no route", route); return; }
-  const s = buildScreen(b, "push"); stack.push({ route, ...s }); view.append(s.el); paintNav();
+  const s = buildScreen(b, "push"); s.el.style.zIndex = String(stack.length + 1);
+  const under = stack[stack.length - 1]; stack.push({ route, ...s }); view.append(s.el); paintNav();
+  if (under) setTimeout(() => { if (stack.includes(under) && stack[stack.length - 1] !== under) under.el.classList.add("covered"); }, 240);
 }
 function back() {
   if (overlayOpen()) return;
   if (stack.length <= 1) { if (curTab !== "vpn") showTab("vpn"); return; }
+  stack[stack.length - 2].el.classList.remove("covered");
   const s = stack.pop(); kill(s); s.el.classList.remove("push"); s.el.classList.add("pop");
   setTimeout(() => s.el.remove(), 180); paintNav();
 }
 function refresh() {
   const top = stack[stack.length - 1]; if (!top) return;
   const b = stack.length === 1 ? TABS.find((t) => t.id === top.route).build : routeBuilder(top.route);
-  kill(top); const s = buildScreen(b, ""); top.el.replaceWith(s.el); Object.assign(top, s);
+  kill(top); const s = buildScreen(b, ""); s.el.style.zIndex = top.el.style.zIndex; top.el.replaceWith(s.el); Object.assign(top, s);
 }
 function replace(route) { const s = stack.length > 1 ? stack.pop() : null; if (s) { kill(s); s.el.remove(); } go(route); }
 const save = () => { try { sessionStorage.setItem("sp2.tab", curTab); } catch {} };
