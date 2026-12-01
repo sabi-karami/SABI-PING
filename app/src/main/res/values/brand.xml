@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SABI PING brand (neon "S" sending a ping, cyan -> violet -> magenta on midnight).
+  Designed for Saheb Karami. Launcher: mipmap-*/ic_launcher*.png, adaptive icon in
+  mipmap-anydpi-v26 (ic_launcher_bg + ic_launcher_foreground + ic_launcher_monochrome).
+  Notification: drawable-*/ic_stat_uac.png, ic_stat_vpn.png. In-app: brand_mark, brand_wordmark,
+  brand_splash_mark. The SABI PING name, logo and artwork are not covered by the code licence.
+-->
+<resources>
+    <item name="brand_logo" type="drawable">@drawable/brand_mark</item>
+    <color name="ic_launcher_background">#0B0A2E</color>
+    <color name="brand_black">#07061A</color>
+    <color name="brand_accent">#8B5CF6</color>
+    <color name="brand_window_bg">#F4F3EE</color>
+</resources>
