@@ -1,0 +1,28 @@
+[package]
+name = "sabi-ping"
+version = "1.0.0"
+description = "SABI PING Desktop — multi-engine VPN for Windows"
+authors = ["Saheb Karami <sahebkarami@gmail.com>"]
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/sabi-karami/SABI-PING"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "2", features = ["socks-proxy"] }
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.52"
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 4
+strip = true
+panic = "abort"

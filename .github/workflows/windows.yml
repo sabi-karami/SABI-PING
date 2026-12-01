@@ -1,0 +1,89 @@
+name: Build Windows
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths: ['desktop/**', '.github/workflows/windows.yml']
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Also upload to this existing release tag (e.g. v1.0.0)'
+        required: false
+        default: ''
+permissions:
+  contents: write
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri -> target
+      - name: Fetch engines (Xray, sing-box, Tor, Psiphon)
+        run: |
+          set -euo pipefail
+          E=desktop/src-tauri/engines
+          mkdir -p "$E/tor" "$E/psiphon" dl
+          api() { curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$1/releases/latest" | jq -r .tag_name; }
+          XRAY=$(api XTLS/Xray-core)
+          curl -fsSL -o dl/xray.zip "https://github.com/XTLS/Xray-core/releases/download/$XRAY/Xray-windows-64.zip"
+          unzip -q dl/xray.zip -d dl/xray
+          cp dl/xray/xray.exe dl/xray/geoip.dat dl/xray/geosite.dat "$E/"
+          SB=$(api SagerNet/sing-box); SBV=${SB#v}
+          curl -fsSL -o dl/sb.zip "https://github.com/SagerNet/sing-box/releases/download/$SB/sing-box-$SBV-windows-amd64.zip"
+          unzip -q dl/sb.zip -d dl/sb
+          cp dl/sb/*/sing-box.exe "$E/"
+          TOR=$(curl -fsSL https://dist.torproject.org/torbrowser/ | grep -oE 'href="[0-9]+\.[0-9]+(\.[0-9]+)?/"' | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | sort -V | tail -1)
+          curl -fsSL -o dl/tor.tgz "https://dist.torproject.org/torbrowser/$TOR/tor-expert-bundle-windows-x86_64-$TOR.tar.gz"
+          tar xzf dl/tor.tgz -C "$E/tor"
+          curl -fsSL -o "$E/psiphon/psiphon-tunnel-core.exe" "https://github.com/Psiphon-Labs/psiphon-tunnel-core-binaries/raw/master/windows/psiphon-tunnel-core-i686.exe"
+          printf 'Xray-core %s\nsing-box %s\nTor Expert Bundle %s\nPsiphon tunnel-core (%s)\n' "$XRAY" "$SB" "$TOR" "$(date -u +%Y-%m-%d)" > "$E/VERSIONS.txt"
+          cat "$E/VERSIONS.txt"
+          (cd "$E" && sha256sum $(find . -type f -name '*.exe') > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          find "$E" -type f | head -40
+      - name: Install Tauri CLI and icons
+        working-directory: desktop
+        run: |
+          npm install --no-audit --no-fund
+          npx tauri icon src-tauri/app-icon.png
+      - name: Build
+        working-directory: desktop
+        run: npx tauri build
+      - name: Package installer and portable zip
+        id: pkg
+        run: |
+          set -euo pipefail
+          V=$(jq -r .version desktop/src-tauri/tauri.conf.json)
+          T=desktop/src-tauri/target/release
+          mkdir -p out portable/SABI-PING
+          cp "$(ls $T/bundle/nsis/*.exe | head -1)" "out/SABI-PING-$V-windows-x64-setup.exe"
+          cp "$T/sabi-ping.exe" portable/SABI-PING/SABI-PING.exe 2>/dev/null || cp "$(ls $T/*.exe | head -1)" portable/SABI-PING/SABI-PING.exe
+          cp -r desktop/src-tauri/engines portable/SABI-PING/engines
+          cp LICENSE portable/SABI-PING/LICENSE.txt
+          (cd portable && 7z a -tzip -mx=7 "../out/SABI-PING-$V-windows-x64-portable.zip" SABI-PING >/dev/null)
+          (cd out && sha256sum * > SHA256SUMS-windows.txt && cat SHA256SUMS-windows.txt)
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SABI-PING-windows
+          path: out/*
+      - name: Publish to release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+        run: |
+          TAG="${{ inputs.release_tag }}"; [ -n "$TAG" ] || TAG="$GITHUB_REF_NAME"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "SABI PING $TAG" --notes-file .github/RELEASE_NOTES.md || true
+          gh release upload "$TAG" out/* --clobber
