@@ -111,6 +111,8 @@ function parseVless(link) {
   const u = parseUrlLike(link); if (!u || !u.user) return null;
   const st = stream(u.params, u.host); if (!st) return null;
   const user = { id: u.user, encryption: u.params.encryption || "none" };
+  // Xray refuses plaintext VLESS (no TLS/Reality and no VLESS encryption) to public hosts.
+  if (st.security === "none" && user.encryption === "none") return null;
   if (u.params.flow) user.flow = u.params.flow;
   return { proto: "vless", host: u.host, port: u.port, name: u.name, key: u.user,
     outbound: { protocol: "vless", settings: { vnext: [{ address: u.host, port: u.port, users: [user] }] }, streamSettings: st } };
