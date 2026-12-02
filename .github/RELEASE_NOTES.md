@@ -15,16 +15,17 @@
 - **`windows-x64-setup.exe`**: نصب‌کننده (پیشنهادی)
 - **`windows-x64-portable.zip`**: بدون نصب؛ از حالت فشرده خارج و اجرا کنید
 
-### ✨ تازه‌های ۱.۰.۱
-- نسخه‌ی ویندوز از نو ساخته شد و ظاهر و امکاناتش مثل اندروید است: تب‌های VPN، موتورها، تست سرعت، راهنما و پروفایل
-- Flux، اسکنر آی‌پی تمیز، DNS بازی، تست مسیر و یابنده‌ی SNI در ویندوز
-- موتور Geph به ویندوز اضافه شد
-- املای نام برنامه همه‌جا درست شد: **صابی پینگ**
+### ✨ تازه‌های ۱.۰.۲
+- **Firefox VPN در ویندوز:** ورود با ایمیل و رمز حساب فایرفاکس و کد تأیید ایمیل، انتخاب کشور، HTTP/2 و HTTP/1.1 و ضدفیلتر (تکه‌کردن TLS و TCP)، تمدید خودکار مجوز اتصال
+- **آیکون تازه‌ی صابی پینگ** در اندروید، ویندوز، سایت و همه‌جای برنامه
+- Firefox VPN دوباره در ترتیب Auto ویندوز است (وقتی وارد حساب شده باشید)
 
 اندروید ۷ یا بالاتر · ساخته شده با ❤️ توسط [صاحب کرمی](https://github.com/sabi-karami)
 </div>
 
 ---
+
+**New in 1.0.2:** Firefox VPN on Windows (Firefox account sign-in, countries, HTTP/2 + HTTP/1.1, anti-filter) and the new SABI PING icon.
 
 **Which file?** `arm64-v8a` for most phones, `armeabi-v7a` for older 32-bit phones, `universal` if unsure. Android 7.0+. Windows: `setup.exe` (installer) or `portable.zip`.
 Made with ❤️ by [Saheb Karami](https://github.com/sabi-karami).

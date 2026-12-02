@@ -5,6 +5,7 @@ import { ENGINE, engineName, AUTO_ORDER, WARP_ENDPOINTS, errText } from "./data.
 import { warp, windscribe, geph } from "./accounts.js";
 import { servers, xsel, ccOf, healthy, pingAll, fetchFree, pushRecent } from "./servers.js";
 import { fluxFilter, applyClean } from "./flux.js";
+import { firefox, fxServers, fxOutbound, fxPlan } from "./firefox.js";
 
 // ───── preferences ─────
 const DEF = {
@@ -32,6 +33,7 @@ export async function detectEngines() {
 /** Why an engine can't run here (null = available). */
 export function unavailable(id) {
   if (ENGINE[id]?.android) return "ANDROID_ONLY";
+  if (id === "firefox" && !firefox.signedIn()) return "NEEDS_LOGIN";
   if (id === "windscribe" && !windscribe.get()) return "NEEDS_LOGIN";
   if (id === "geph" && (!present.geph || !geph.get())) return present.geph ? "NO_GEPH" : "NO_ENGINE";
   if (id === "tor" && !present.tor) return "NO_ENGINE";
@@ -62,6 +64,7 @@ export function locLabel(eng = engineSel()) {
   if (eng === "windscribe") { const id = EP("ws").loc; const l = windscribe.locations().find((x) => x.id === id); return l ? { cc: l.cc, text: l.city + (l.nick ? " · " + l.nick : "") } : { cc: "", text: "سریع‌ترین مکان رایگان", smart: true }; }
   if (eng === "geph") { const x = EP("geph").exit; return x?.cc ? { cc: x.cc, text: x.city || null } : { cc: "", text: "مکان هوشمند", smart: true }; }
   if (eng === "psiphon" || eng === "psiwarp") { const r = EP("pow").region; return r ? { cc: r, text: null } : { cc: "", text: "مکان هوشمند", smart: true }; }
+  if (eng === "firefox") { const cc = EP("fx").cc; return cc ? { cc, text: null } : { cc: "", text: "مکان پیشنهادی موزیلا", smart: true }; }
   if (eng === "direct") return { cc: "IR", text: "بدون سرور · IP خودتان" };
   if (eng === "tor") return { cc: "", text: "شبکه‌ی Tor (تصادفی)", smart: true };
   if (eng === "warp") return { cc: "", text: "نزدیک‌ترین دیتاسنتر کلودفلر", smart: true };
@@ -124,7 +127,23 @@ async function buildReqs(eng, onStep) {
       return [{ ...base, engine: "wireguard", wg: spec }];
     }
     case "geph": { if (!geph.get()) throw "NO_GEPH"; return [{ ...base, engine: "geph", gephConfig: geph.config(EP("geph").exit?.cc ? { country: EP("geph").exit.cc, city: EP("geph").exit.city || "" } : null) }]; }
-    case "firefox": throw "ANDROID_ONLY";
+    case "firefox": {
+      if (!firefox.signedIn()) throw "NEEDS_LOGIN";
+      const f = EP("fx", { cc: "", protocol: "auto", antiFilter: "auto" });
+      onStep("دریافت مجوز Firefox VPN");
+      let pass;
+      try { pass = await firefox.pass(); }
+      catch (e) { if (e?.code === "NEEDS_LOGIN") throw "NEEDS_LOGIN"; if (firefox.passValid()) pass = firefox.get().pass; else throw (e?.code || "FX_PASS") + ":" + (e?.message || ""); }
+      onStep("یافتن سرور موزیلا");
+      const list = await fxServers(f.cc);
+      C.label = f.cc ? "" : "مکان پیشنهادی موزیلا";
+      const reqs = [];
+      for (const step of fxPlan(f.protocol, f.antiFilter)) {
+        // One edge per attempt; the balancer gets the other edges as backups.
+        reqs.push({ ...base, engine: "xray", outbounds: list.map((s) => fxOutbound(s, pass, step)), _fx: step });
+      }
+      return reqs;
+    }
   }
   throw "NO_ENGINE";
 }
@@ -165,9 +184,10 @@ export async function connect({ only = null } = {}) {
       const reqs = await buildReqs(eng, (s) => my === gen && step(s));
       for (let i = 0; i < reqs.length; i++) {
         if (my !== gen) return;
-        const req = { ...reqs[i] }; const ep = req._ep; delete req._ep;
+        const req = { ...reqs[i] }; const ep = req._ep; delete req._ep; const fx = req._fx; delete req._fx;
+        if (fx) step(`Firefox VPN · HTTP/${fx.version === 2 ? "2" : "1.1"}${fx.mask === "none" ? "" : " · ضدفیلتر"}`);
         try {
-          step(eng === "tor" ? "اتصال به شبکه‌ی Tor" : eng === "psiphon" || eng === "psiwarp" ? "یافتن تونل Psiphon" : eng === "geph" ? "اتصال به Geph" : "راه‌اندازی موتور");
+          if (!fx) step(eng === "tor" ? "اتصال به شبکه‌ی Tor" : eng === "psiphon" || eng === "psiwarp" ? "یافتن تونل Psiphon" : eng === "geph" ? "اتصال به Geph" : "راه‌اندازی موتور");
           const poll = setInterval(async () => {
             const st = await invoke("status").catch(() => null);
             if (st && my === gen && C.state === "connecting") { if (st.torProgress) { C.torProgress = st.torProgress; step(`اتصال به شبکه‌ی Tor · ${fa(st.torProgress)}٪`); } }
@@ -179,6 +199,7 @@ export async function connect({ only = null } = {}) {
           for (let k = 0; k < 4 && !ms; k++) { ms = await invoke("probe").catch(() => null); if (!ms) await sleep(900); if (my !== gen) return; }
           if (!ms) throw "PROBE_FAILED";
           if (ep) save("warp.okEp", ep);
+          if (fx) save("fx.lastGood", fx);
           return onUp(eng, ms, nk, chosen);
         } catch (e) {
           if (my !== gen) return;
@@ -206,17 +227,31 @@ function onUp(eng, ms, nk, chosen) {
   Object.assign(C, { state: "on", engine: eng, since: Date.now(), ping: ms, step: "" });
   if (chosen === "auto" && nk) { const m = load("netmem", {}); m[nk] = eng; save("netmem", m); }
   const ll = locLabel(eng);
-  pushRecent({ engine: eng, key: eng === "xray" ? JSON.stringify(xsel()) : eng === "windscribe" ? EP("ws").loc || "" : eng === "geph" ? JSON.stringify(EP("geph").exit || null) : eng === "psiphon" ? EP("pow").region : "", cc: ll.cc, name: C.label || ll.text || "" });
+  pushRecent({ engine: eng, key: eng === "xray" ? JSON.stringify(xsel()) : eng === "windscribe" ? EP("ws").loc || "" : eng === "geph" ? JSON.stringify(EP("geph").exit || null) : eng === "psiphon" ? EP("pow").region : eng === "firefox" ? EP("fx").cc || "" : "", cc: ll.cc, name: C.label || ll.text || "" });
   emit();
   C.ip = null; C.cc = null;
   setTimeout(() => lookupIp().catch(() => {}), 600);
   startMonitor();
+  if (eng === "firefox") fxRenew();
+}
+
+// Firefox VPN: the Guardian pass expires; fetch the next one through the live tunnel, then restart on it.
+let fxT = null;
+function fxRenew() {
+  clearTimeout(fxT);
+  const ms = Math.max(60e3, firefox.passExp() * 1000 - Date.now() - 5 * 60e3);
+  fxT = setTimeout(async () => {
+    if (C.state !== "on" || C.engine !== "firefox") return;
+    try { await firefox.pass({ force: true }); } catch { return fxRenew(); }
+    if (C.state !== "on" || C.engine !== "firefox") return;
+    await disconnect(false); connect({ only: "firefox" });
+  }, Math.min(ms, 2 ** 31 - 1));
 }
 
 /** Stop (user = true when the user asked). */
 export async function disconnect(user = true) {
   gen++;
-  clearInterval(ticker); stopMonitor();
+  clearInterval(ticker); stopMonitor(); clearTimeout(fxT);
   const was = C.state;
   C.state = "disconnecting"; emit();
   await invoke("stop").catch(() => {});

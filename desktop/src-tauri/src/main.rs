@@ -1754,6 +1754,19 @@ fn dump_configs(dir: &str, outbounds: &str) -> std::io::Result<()> {
     };
     w("xray-direct.json", &xray_config(&direct_upstreams("auto"), &noise))?;
     w("xray-direct-one.json", &xray_config(&direct_upstreams("record-small"), &HubOpts::default()))?;
+    // Firefox VPN (same shape as ui/js/firefox.js fxOutbound): HTTPS proxy to Mozilla's edge, H2 and H1.1, plain and split ClientHello.
+    let fx = |alpn: Value, mask: Option<Value>| {
+        let mut ss = json!({"network": "tcp", "security": "tls", "tlsSettings": {"serverName": "p.m1.fastly-masque.net", "alpn": alpn, "fingerprint": "firefox"}});
+        if let Some(m) = mask {
+            ss["finalmask"] = json!({"tcp": [m]});
+        }
+        json!({"protocol": "http", "settings": {"servers": [{"address": "p.m1.fastly-masque.net", "port": 2499}], "headers": {"Proxy-Authorization": "Bearer selftest", "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:159.0) Gecko/20100101 Firefox/159.0"}}, "streamSettings": ss})
+    };
+    let rec = json!({"type": "fragment", "settings": {"packets": "tlshello", "lengths": ["48-128"], "delays": ["0"], "maxSplit": "6"}});
+    let tcp = json!({"type": "fragment", "settings": {"packets": "1-1", "lengths": ["32-64"], "delays": ["1-2"], "maxSplit": "6"}});
+    let fxs = vec![fx(json!(["h2", "http/1.1"]), None), fx(json!(["http/1.1"]), Some(rec)), fx(json!(["h2", "http/1.1"]), Some(tcp))];
+    w("xray-firefox.json", &xray_config(&fxs, &iran))?;
+    w("xray-firefox-one.json", &xray_config(&fxs[..1], &HubOpts::default()))?;
     // WireGuard (WARP / Windscribe shape) with and without junk packets, and the Psiphon pre-hop.
     let kp = wg_keypair();
     let peer = wg_keypair();

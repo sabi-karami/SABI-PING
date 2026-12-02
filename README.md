@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/images/logo-animated.svg" width="200" alt="SABI PING logo">
+<img src="docs/images/logo.png" width="200" alt="SABI PING logo">
 
 # SABI PING · صابی پینگ
 
@@ -77,7 +77,7 @@
 | نصب‌کننده (پیشنهادی) | `SABI-PING-<نسخه>-windows-x64-setup.exe` |
 | نسخهٔ قابل حمل (بدون نصب) | `SABI-PING-<نسخه>-windows-x64-portable.zip` |
 
-- موتورها: **Xray** (VLESS / VMess / Trojan / Shadowsocks با Reality، XHTTP، WS و gRPC)، **Psiphon** و **Tor** (با پل‌های Snowflake / obfs4 / Meek)
+- موتورها: **Xray** (VLESS / VMess / Trojan / Shadowsocks با Reality، XHTTP، WS و gRPC)، **🦊 Firefox VPN** (حساب رایگان فایرفاکس، HTTP/2 و HTTP/1.1، ضدفیلتر)، **Cloudflare WARP**، **Psiphon**، **Psiphon + WARP**، **Tor**، **Windscribe**، **Geph** و **Direct**
 - حالت خودکار: همهٔ موتورها را به ترتیب امتحان می‌کند و از بین سرورها، کم‌پینگ‌ترین را خودکار انتخاب می‌کند
 - دو حالت اتصال: **پروکسی سیستم** (بدون نیاز به دسترسی مدیر) و **VPN کامل (TUN)** برای تمام برنامه‌ها
 - دریافت سرورهای رایگان، Paste از کلیپ‌بورد، لینک اشتراک و تست پینگ همزمان
@@ -159,7 +159,7 @@ Get the latest build from **[Releases](https://github.com/sabi-karami/SABI-PING/
 
 Download `SABI-PING-<version>-windows-x64-setup.exe` (installer) or the `portable.zip` from **[Releases](https://github.com/sabi-karami/SABI-PING/releases/latest)**. Windows 10/11 x64.
 
-- Engines: **Xray** (VLESS / VMess / Trojan / Shadowsocks incl. Reality, XHTTP, WS, gRPC), **Psiphon** and **Tor** (Snowflake / obfs4 / Meek bridges)
+- Engines: **Xray** (VLESS / VMess / Trojan / Shadowsocks incl. Reality, XHTTP, WS, gRPC), **🦊 Firefox VPN** (free Firefox account, HTTP/2 + HTTP/1.1, anti-filter), **Cloudflare WARP**, **Psiphon**, **Psiphon + WARP**, **Tor**, **Windscribe**, **Geph** and **Direct**
 - Auto mode tries each engine in turn and load-balances across the lowest-ping servers
 - **System proxy** mode (no admin needed) or **Full VPN (TUN)** for every app
 - Free server lists, clipboard import, subscriptions, parallel ping tests, Iran bypass, Persian & English UI

@@ -4,6 +4,7 @@ import { h, icon, fa, toast, dialog, confirmBox, prompt, pickFile, copyText, cou
 import { ENGINES, ENGINE, engineName, PSIPHON_REGIONS, WARP_ENDPOINTS, DIRECT_PRESETS, errText } from "../data.js";
 import { C, onConn, engineSel, setEngine, autoOrder, autoOn, unavailable, present, P, setP, EP, setEP } from "../conn.js";
 import { warp, parseWgConf, windscribe, WsError, wsErrorFa, geph, normalizeSecret, formatSecret } from "../accounts.js";
+import { firefox } from "../firefox.js";
 import { router, onDispose, header, card, sec, note, row, sw, swRow, seg, chips, btn, radio, badge, field, lbl, progress, spinner } from "../ui.js";
 
 const busyNow = () => C.state === "on" || C.state === "connecting";
@@ -188,14 +189,100 @@ export function directSettings() {
   return el;
 }
 
-// ───────────── Firefox (Android only) ─────────────
+// ───────────── Firefox VPN (Mozilla IP Protection) ─────────────
+const FX_ERR = {
+  102: "حسابی با این ایمیل در فایرفاکس نیست", 103: "رمز عبور اشتباه است", 125: "موزیلا موقتاً ورود را محدود کرده؛ چند دقیقه بعد امتحان کنید",
+  114: "تلاش‌ها زیاد شد؛ کمی بعد دوباره امتحان کنید", 127: "موزیلا موقتاً ورود را محدود کرده؛ چند دقیقه بعد امتحان کنید",
+  142: "موزیلا ورود از این‌جا را نپذیرفت؛ یک بار در سایت accounts.firefox.com وارد شوید", 160: "ورود دومرحله‌ای فعال است؛ کد برنامه‌ی Authenticator را بزنید",
+  183: "کد تأیید اشتباه یا منقضی است", 152: "کد تأیید اشتباه است", 110: "نشست منقضی شده؛ دوباره وارد شوید",
+};
+const fxErrFa = (e) => (e?.errno && FX_ERR[e.errno]) || errText(e?.code ? e.code + ":" + (e.message || "") : e) + (e?.code === "FX_API" && e.message ? " — " + e.message : "");
 export function firefoxPage() {
-  return subPage("Firefox VPN", "حساب رایگان فایرفاکس خودتان",
-    h("div", { class: "banner" }, h("span", { class: "ic", html: icon("paw", 26) }), h("div", { class: "tx" },
-      h("b", null, "فعلاً فقط در نسخه‌ی اندروید"), h("br"), "ورود با حساب فایرفاکس و سرورهای MASQUE موزیلا به اجزای اندرویدی نیاز دارد. در ویندوز، Auto این موتور را رد می‌کند و سراغ بعدی می‌رود.")),
-    sec("جایگزین‌ها"), card(
-      row({ icon: "wind", t1: "Windscribe", t2: "حساب رایگان خودتان، ۱۰ گیگ در ماه", onClick: () => router.go("eng/windscribe") }),
-      row({ icon: "sun", t1: "Cloudflare WARP", t2: "بدون حساب و کانفیگ", onClick: () => router.go("eng/pow") })));
+  const el = h("div");
+  let busy = false, list = load("fx.list", null)?.list || [];
+  const paint = () => {
+    el.innerHTML = "";
+    const a = firefox.get(), f = EP("fx", { cc: "", protocol: "auto", antiFilter: "auto" });
+    const body = [];
+    if (!a || (!a.refreshToken && !a.accessToken && !a.session)) {
+      const em = field({ placeholder: "ایمیل حساب فایرفاکس", mono: true, type: "email" }), pw = field({ placeholder: "رمز عبور", type: "password" });
+      const msg = h("div", { class: "t2", style: { marginTop: "8px" } });
+      const go = btn("ورود", async () => {
+        if (busy) return; busy = true; go.disabled = true; go.textContent = "در حال ورود…"; msg.textContent = "";
+        try {
+          const r = await firefox.login(em.value, pw.value);
+          pw.value = "";
+          if (r.verified) { toast("وارد شدید؛ Firefox VPN آماده است"); setEngine("firefox"); }
+          else toast(r.method === "totp-2fa" ? "کد برنامه‌ی Authenticator را وارد کنید" : "موزیلا یک کد تأیید به ایمیل‌تان فرستاد");
+        } catch (e) { msg.textContent = fxErrFa(e); }
+        busy = false; paint();
+      });
+      body.push(sec("ورود به حساب فایرفاکس"), h("div", { class: "card cardpad" },
+        h("div", { class: "t2", style: { marginBottom: "10px" } }, "همان وی‌پی‌ان رایگانِ داخل مرورگر فایرفاکس. ایمیل و رمز مستقیم به سرور موزیلا (accounts.firefox.com) فرستاده می‌شود؛ رمز ذخیره نمی‌شود، فقط نشست ورود روی همین کامپیوتر نگه داشته می‌شود."),
+        em, h("div", { style: { height: "8px" } }), pw, h("div", { style: { height: "12px" } }), go, msg,
+        h("div", { class: "t2", style: { marginTop: "10px" } }, "اگر سایت موزیلا باز نمی‌شود، اول با یک موتور دیگر (مثلاً WARP یا Psiphon) وصل شوید و بعد وارد شوید. حساب ندارید؟ ",
+          h("a", { href: "#", class: "acc", onclick: (ev) => { ev.preventDefault(); invoke("open_url", { url: "https://accounts.firefox.com/signup" }).catch(() => {}); } }, "ساخت حساب رایگان فایرفاکس"))));
+    } else if (!a.refreshToken && !a.accessToken && a.verified) {
+      // Session confirmed, but the VPN token exchange did not finish (network); retry it.
+      const msg = h("div", { class: "t2", style: { marginTop: "8px" } });
+      const go = btn("تکمیل ورود", async () => {
+        if (busy) return; busy = true; go.disabled = true; go.textContent = "در حال تکمیل…"; msg.textContent = "";
+        try { await firefox.finish(); toast("وارد شدید؛ Firefox VPN آماده است"); setEngine("firefox"); } catch (e) { msg.textContent = fxErrFa(e); }
+        busy = false; paint();
+      });
+      body.push(sec("تکمیل ورود"), h("div", { class: "card cardpad" },
+        h("div", { class: "t2", style: { marginBottom: "10px" } }, "ورود تأیید شد ولی گرفتن مجوز وی‌پی‌ان از موزیلا کامل نشد. دوباره امتحان کنید."), go, msg,
+        h("div", { style: { marginTop: "12px" } }, btn("انصراف", async () => { await firefox.logout(); paint(); }, "ghost sm"))));
+    } else if (!a.refreshToken && !a.accessToken) {
+      // Signed in but Mozilla wants the emailed / authenticator code first.
+      const totp = a.method === "totp-2fa";
+      const code = field({ placeholder: totp ? "کد ۶ رقمی Authenticator" : "کد ۶ رقمی ایمیل", mono: true });
+      const msg = h("div", { class: "t2", style: { marginTop: "8px" } });
+      const go = btn("تأیید", async () => {
+        if (busy) return; busy = true; go.disabled = true; go.textContent = "در حال تأیید…"; msg.textContent = "";
+        try { await firefox.verify(code.value); toast("وارد شدید؛ Firefox VPN آماده است"); setEngine("firefox"); }
+        catch (e) { msg.textContent = fxErrFa(e); }
+        busy = false; paint();
+      });
+      body.push(sec("تأیید ورود"), h("div", { class: "card cardpad" },
+        h("div", { class: "t2", style: { marginBottom: "10px" } }, totp ? "ورود دومرحله‌ای روشن است؛ کد برنامه‌ی Authenticator را بزنید." : h("span", null, "موزیلا یک کد تأیید به ", h("b", { class: "ltr" }, a.email), " فرستاد. پوشه‌ی Spam را هم نگاه کنید.")),
+        code, h("div", { style: { height: "12px" } }), go, msg,
+        h("div", { style: { display: "flex", gap: "8px", marginTop: "12px", flexWrap: "wrap" } },
+          totp ? null : btn("ارسال دوباره‌ی کد", async () => { try { await firefox.resend(); toast("کد دوباره فرستاده شد"); } catch (e) { toast(fxErrFa(e)); } }, "ghost sm"),
+          btn("انصراف", async () => { await firefox.logout(); paint(); }, "ghost sm"))));
+    } else {
+      const q = a.quota;
+      const quota = q && q.max ? `${q.left != null ? ((q.left) / 1073741824).toFixed(1) : "?"} از ${(q.max / 1073741824).toFixed(0)} GB مانده` : "";
+      const exp = a.passExp ? new Date(a.passExp * 1000) : null;
+      body.push(sec("حساب"), card(
+        row({ icon: "person", t1: h("span", { class: "ltr" }, a.email || "حساب فایرفاکس"), t2: "حساب رایگان فایرفاکس" + (quota ? " · " + fa(quota) : "") + (exp && exp > new Date() ? " · مجوز اتصال تا " + fa(exp.toLocaleTimeString("fa-IR", { hour: "2-digit", minute: "2-digit" })) : "") }),
+        row({ icon: "refresh", t1: busy ? "در حال به‌روزرسانی…" : "به‌روزرسانی حساب و سرورها", t2: "مجوز اتصال، سهمیه و فهرست کشورهای موزیلا را دوباره می‌گیرد", onClick: async () => {
+          busy = true; paint();
+          try { await firefox.pass({ force: true }); await firefox.status().catch(() => null); list = await firefox.countries(true); toast(fa(list.length) + " کشور Firefox VPN آماده است"); }
+          catch (e) { toast(fxErrFa(e)); }
+          busy = false; paint(); } }),
+        row({ icon: "logout", t1: "خروج از حساب", t2: "نشست فایرفاکس روی این کامپیوتر پاک می‌شود", bad: true, onClick: async () => { await firefox.logout(); if (engineSel() === "firefox") setEngine("auto"); toast("از حساب فایرفاکس خارج شدید"); paint(); } })));
+    }
+    body.push(sec("پروتکل اتصال"), card(h("div", { class: "cardpad" },
+      seg([{ id: "auto", label: "خودکار" }, { id: "h2", label: "HTTP/2" }, { id: "h1", label: "HTTP/1.1" }], f.protocol, (v) => setEP("fx", { protocol: v })),
+      h("div", { class: "t2", style: { marginTop: "8px" } }, "مثل خود فایرفاکس: اول HTTP/2، بعد HTTP/1.1. حالتی که روی شبکه‌ی شما جواب داده دفعه‌ی بعد اول امتحان می‌شود."))));
+    body.push(sec("ضدفیلتر (HTTPS)"), card(h("div", { class: "cardpad" },
+      seg([{ id: "auto", label: "خودکار" }, { id: "none", label: "ساده" }, { id: "record", label: "تکه‌ی TLS" }, { id: "tcp", label: "تکه‌ی TCP" }], f.antiFilter, (v) => setEP("fx", { antiFilter: v })),
+      h("div", { class: "t2", style: { marginTop: "8px" } }, "اگر اتصال ساده بسته بود، ClientHello به چند تکه تقسیم می‌شود تا فیلترینگ SNI را رد کند."))));
+    const lc = card(h("div", { class: "row", onclick: () => { setEP("fx", { cc: "" }); paint(); } }, radio(!f.cc), h("span", { class: "ic plain", html: icon("bolt", 22) }),
+      h("div", { class: "tx" }, h("div", { class: "t1" }, "مکان پیشنهادی موزیلا"), h("div", { class: "t2" }, "نزدیک‌ترین سرور (Anycast)، مثل خود فایرفاکس"))));
+    for (const c of list.filter((x) => x.cc !== "REC").sort((x, y) => countryName(x.cc).localeCompare(countryName(y.cc), "fa"))) {
+      lc.append(h("div", { class: "row", onclick: () => { setEP("fx", { cc: c.cc }); paint(); } }, radio(f.cc === c.cc), flagImg(c.cc, "flag sm"),
+        h("div", { class: "tx" }, h("div", { class: "t1" }, countryName(c.cc)), h("div", { class: "t2 ltr", style: { textAlign: "start" } }, c.servers[0]?.host || ""))));
+    }
+    body.push(sec(`کشورها (${fa(list.filter((x) => x.cc !== "REC").length)})`), lc);
+    if (!list.length) body.push(card(row({ icon: "refresh", t1: "دریافت فهرست کشورها", t2: "از سرور تنظیمات موزیلا (Remote Settings)", onClick: async () => { try { list = await firefox.countries(true); paint(); } catch (e) { toast(fxErrFa(e)); } } })));
+    body.push(note("Firefox VPN سرویس موزیلا است و صابی پینگ به آن وابسته نیست؛ سهمیه و کشورهای در دسترس را موزیلا تعیین می‌کند."));
+    el.append(subPage("Firefox VPN", "حساب رایگان فایرفاکس خودتان", ...body));
+  };
+  if (!list.length) firefox.countries().then((l) => { list = l; paint(); }).catch(() => {});
+  paint();
+  return el;
 }
 
 // ───────────── Windscribe ─────────────
