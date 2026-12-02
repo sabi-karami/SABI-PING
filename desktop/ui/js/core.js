@@ -7,7 +7,7 @@ export const invoke = tauri ? (cmd, args) => tauri.core.invoke(cmd, args) : asyn
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-export const VERSION = "1.0.2";
+export const VERSION = "1.0.3";
 
 // ───── persistent store ─────
 export const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem("sp2." + k)); return v ?? d; } catch { return d; } };
@@ -271,10 +271,10 @@ export function uuid() { return crypto.randomUUID ? crypto.randomUUID() : "xxxxx
 export function randHex(n) { return [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join(""); }
 
 /** Generic HTTPS through the backend (no CORS), with retries via fallback IPs. */
-export async function http(method, url, { headers = [], body = null, resolve = [], proxy = false, timeout = 20 } = {}) {
+export async function http(method, url, { headers = [], body = null, resolve = [], proxy = false, timeout = 20, split = "", noRedirect = false } = {}) {
   let last;
   for (const ip of [null, ...resolve]) {
-    try { return await invoke("http_request", { req: { method, url, headers, body, resolve: ip, proxy, timeout } }); }
+    try { return await invoke("http_request", { req: { method, url, headers, body, resolve: ip, proxy, timeout, split, noRedirect } }); }
     catch (e) { last = e; }
   }
   throw last;

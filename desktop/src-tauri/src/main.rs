@@ -1099,6 +1099,117 @@ struct HttpReq {
     /// Go through the running tunnel when it is up.
     proxy: bool,
     timeout: u64,
+    /// "record" / "tcp": when no tunnel is up, reach the host through the loopback relay that
+    /// splits the TLS ClientHello (MozillaReach on Android). Mozilla hosts only.
+    split: String,
+    /// Return 3xx responses instead of following them.
+    no_redirect: bool,
+}
+
+// ───── Mozilla reach: loopback CONNECT relay that splits the first TLS ClientHello ─────
+
+const REACH_DOMAINS: &[&str] = &["firefox.com", "mozilla.org", "mozilla.net", "mozilla.com", "fastly-masque.net", "mozaws.net"];
+
+fn reach_allowed(host: &str) -> bool {
+    let h = host.trim_end_matches('.').to_ascii_lowercase();
+    REACH_DOMAINS.iter().any(|d| h == *d || h.ends_with(&format!(".{d}")))
+}
+
+/// Loopback port of the relay for `mode` ("record" or "tcp"), started on first use.
+fn reach_port(mode: &str) -> Option<u16> {
+    static PORTS: Mutex<Vec<(String, u16)>> = Mutex::new(Vec::new());
+    let mut ports = PORTS.lock().ok()?;
+    if let Some((_, p)) = ports.iter().find(|(m, _)| m == mode) {
+        return Some(*p);
+    }
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).ok()?;
+    let port = listener.local_addr().ok()?.port();
+    let m = mode.to_string();
+    std::thread::spawn(move || {
+        for conn in listener.incoming().flatten() {
+            let m = m.clone();
+            std::thread::spawn(move || {
+                let _ = reach_conn(conn, &m);
+            });
+        }
+    });
+    ports.push((mode.to_string(), port));
+    Some(port)
+}
+
+fn reach_conn(mut client: TcpStream, mode: &str) -> std::io::Result<()> {
+    use std::net::ToSocketAddrs;
+    client.set_read_timeout(Some(Duration::from_secs(20)))?;
+    let mut head: Vec<u8> = Vec::with_capacity(512);
+    let mut byte = [0u8; 1];
+    while !head.ends_with(b"\r\n\r\n") {
+        if head.len() > 8192 || client.read(&mut byte)? == 0 {
+            return Ok(());
+        }
+        head.push(byte[0]);
+    }
+    let text = String::from_utf8_lossy(&head).to_string();
+    let target = text.split_whitespace().nth(1).unwrap_or("").to_string();
+    let (host, port) = match target.rsplit_once(':') {
+        Some((h, p)) => (h.trim_matches(|c| c == '[' || c == ']').to_string(), p.parse::<u16>().unwrap_or(443)),
+        None => (target.clone(), 443),
+    };
+    if !text.starts_with("CONNECT ") || !reach_allowed(&host) {
+        client.write_all(b"HTTP/1.1 403 Forbidden\r\n\r\n")?;
+        return Ok(());
+    }
+    let mut upstream: Option<TcpStream> = None;
+    for addr in (host.as_str(), port).to_socket_addrs()? {
+        if let Ok(st) = TcpStream::connect_timeout(&addr, Duration::from_secs(10)) {
+            upstream = Some(st);
+            break;
+        }
+    }
+    let Some(mut up) = upstream else {
+        client.write_all(b"HTTP/1.1 502 Bad Gateway\r\n\r\n")?;
+        return Ok(());
+    };
+    client.write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")?;
+    let mut hdr = [0u8; 5];
+    client.read_exact(&mut hdr)?;
+    let len = u16::from_be_bytes([hdr[3], hdr[4]]) as usize;
+    let mut payload = vec![0u8; len];
+    client.read_exact(&mut payload)?;
+    up.set_nodelay(true)?;
+    if hdr[0] == 0x16 && mode == "record" {
+        // One handshake message carried by many small TLS records.
+        let mut out = Vec::with_capacity(payload.len() + 64);
+        for chunk in payload.chunks(64) {
+            out.extend_from_slice(&[0x16, hdr[1], hdr[2]]);
+            out.extend_from_slice(&(chunk.len() as u16).to_be_bytes());
+            out.extend_from_slice(chunk);
+        }
+        up.write_all(&out)?;
+    } else if hdr[0] == 0x16 {
+        // Same record, sent as many small TCP segments with a short pause between them.
+        let mut all = hdr.to_vec();
+        all.extend_from_slice(&payload);
+        for chunk in all.chunks(40) {
+            up.write_all(chunk)?;
+            up.flush()?;
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    } else {
+        up.write_all(&hdr)?;
+        up.write_all(&payload)?;
+    }
+    client.set_read_timeout(None)?;
+    up.set_read_timeout(Some(Duration::from_secs(300)))?;
+    let mut c2 = client.try_clone()?;
+    let mut u2 = up.try_clone()?;
+    let back = std::thread::spawn(move || {
+        let _ = std::io::copy(&mut u2, &mut c2);
+        let _ = c2.shutdown(std::net::Shutdown::Write);
+    });
+    let _ = std::io::copy(&mut client, &mut up);
+    let _ = up.shutdown(std::net::Shutdown::Write);
+    let _ = back.join();
+    Ok(())
 }
 
 /// Generic HTTPS client for the account APIs (Cloudflare WARP, Windscribe, Speedtest…).
@@ -1117,8 +1228,21 @@ async fn http_request(req: HttpReq) -> Result<Value, String> {
                 Ok(vec![SocketAddr::new(ip, port)])
             });
         }
-        if req.proxy && port_open(SOCKS_PORT) {
+        if req.no_redirect {
+            b = b.redirects(0);
+        }
+        let via_tunnel = req.proxy && port_open(SOCKS_PORT);
+        if via_tunnel {
             if let Ok(p) = ureq::Proxy::new(format!("socks5://127.0.0.1:{SOCKS_PORT}")) {
+                b = b.proxy(p);
+            }
+        } else if req.split == "record" || req.split == "tcp" {
+            let host = req.url.split("://").nth(1).unwrap_or("").split(|c: char| c == '/' || c == '?' || c == ':').next().unwrap_or("").to_string();
+            if !reach_allowed(&host) {
+                return Err("SPLIT_HOST".to_string());
+            }
+            let port = reach_port(&req.split).ok_or_else(|| "SPLIT_RELAY".to_string())?;
+            if let Ok(p) = ureq::Proxy::new(format!("http://127.0.0.1:{port}")) {
                 b = b.proxy(p);
             }
         }
@@ -1138,9 +1262,14 @@ async fn http_request(req: HttpReq) -> Result<Value, String> {
             Err(e) => return Err(e.to_string()),
         };
         let status = resp.status();
+        let mut headers = serde_json::Map::new();
+        for name in resp.headers_names() {
+            let vals: Vec<Value> = resp.all(&name).into_iter().map(|v| Value::String(v.to_string())).collect();
+            headers.insert(name.to_ascii_lowercase(), Value::Array(vals));
+        }
         let mut body = String::new();
         resp.into_reader().take(8 * 1024 * 1024).read_to_string(&mut body).map_err(|e| e.to_string())?;
-        Ok(json!({"status": status, "body": body}))
+        Ok(json!({"status": status, "body": body, "headers": headers, "via": if via_tunnel { "tunnel" } else if req.split.is_empty() { "direct" } else { req.split.as_str() }}))
     })
     .await
     .map_err(|e| e.to_string())?

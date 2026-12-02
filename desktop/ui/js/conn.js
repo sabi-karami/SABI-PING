@@ -226,6 +226,7 @@ function onUp(eng, ms, nk, chosen) {
   clearInterval(ticker);
   Object.assign(C, { state: "on", engine: eng, since: Date.now(), ping: ms, step: "" });
   if (chosen === "auto" && nk) { const m = load("netmem", {}); m[nk] = eng; save("netmem", m); }
+  save("conn.active", eng);
   const ll = locLabel(eng);
   pushRecent({ engine: eng, key: eng === "xray" ? JSON.stringify(xsel()) : eng === "windscribe" ? EP("ws").loc || "" : eng === "geph" ? JSON.stringify(EP("geph").exit || null) : eng === "psiphon" ? EP("pow").region : eng === "firefox" ? EP("fx").cc || "" : "", cc: ll.cc, name: C.label || ll.text || "" });
   emit();
@@ -242,7 +243,12 @@ function fxRenew() {
   const ms = Math.max(60e3, firefox.passExp() * 1000 - Date.now() - 5 * 60e3);
   fxT = setTimeout(async () => {
     if (C.state !== "on" || C.engine !== "firefox") return;
-    try { await firefox.pass({ force: true }); } catch { return fxRenew(); }
+    try { await firefox.pass({ force: true }); }
+    catch {
+      // The old pass is gone too: reconnect from scratch (the pass is then fetched directly).
+      if (!firefox.passValid() && C.state === "on" && C.engine === "firefox") { await disconnect(false); return connect({ only: "firefox" }); }
+      return fxRenew();
+    }
     if (C.state !== "on" || C.engine !== "firefox") return;
     await disconnect(false); connect({ only: "firefox" });
   }, Math.min(ms, 2 ** 31 - 1));
@@ -322,8 +328,12 @@ export async function bootConn() {
   invoke("block_proxy", { on: false }).catch(() => {});
   const st = await invoke("status").catch(() => null);
   if (st && st.running) {
-    Object.assign(C, { state: "on", engine: st.engine === "wireguard" ? (engineSel() === "windscribe" ? "windscribe" : "warp") : st.engine, mode: st.mode, since: (st.since || 0) * 1000 || Date.now() });
+    const act = load("conn.active", null);
+    const eng = st.engine === "wireguard" ? (act === "windscribe" || act === "warp" ? act : engineSel() === "windscribe" ? "windscribe" : "warp")
+      : st.engine === "xray" && act === "firefox" ? "firefox" : st.engine;
+    Object.assign(C, { state: "on", engine: eng, mode: st.mode, since: (st.since || 0) * 1000 || Date.now() });
     emit(); startMonitor(); lookupIp().catch(() => {});
+    if (eng === "firefox") fxRenew();
     return;
   }
   lookupIp().catch(() => {});

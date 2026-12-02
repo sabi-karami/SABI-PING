@@ -252,7 +252,8 @@ export function firefoxPage() {
           btn("انصراف", async () => { await firefox.logout(); paint(); }, "ghost sm"))));
     } else {
       const q = a.quota;
-      const quota = q && q.max ? `${q.left != null ? ((q.left) / 1073741824).toFixed(1) : "?"} از ${(q.max / 1073741824).toFixed(0)} GB مانده` : "";
+      const gb = (b) => fa((b / 1073741824).toFixed(1).replace(/\.0$/, ""));
+      const quota = q && q.max ? `${q.left != null ? gb(q.left) : "?"} از ${gb(q.max)} گیگ مانده` : q && q.left != null ? `${gb(q.left)} گیگ مانده` : "";
       const exp = a.passExp ? new Date(a.passExp * 1000) : null;
       body.push(sec("حساب"), card(
         row({ icon: "person", t1: h("span", { class: "ltr" }, a.email || "حساب فایرفاکس"), t2: "حساب رایگان فایرفاکس" + (quota ? " · " + fa(quota) : "") + (exp && exp > new Date() ? " · مجوز اتصال تا " + fa(exp.toLocaleTimeString("fa-IR", { hour: "2-digit", minute: "2-digit" })) : "") }),
@@ -271,9 +272,9 @@ export function firefoxPage() {
       h("div", { class: "t2", style: { marginTop: "8px" } }, "اگر اتصال ساده بسته بود، ClientHello به چند تکه تقسیم می‌شود تا فیلترینگ SNI را رد کند."))));
     const lc = card(h("div", { class: "row", onclick: () => { setEP("fx", { cc: "" }); paint(); } }, radio(!f.cc), h("span", { class: "ic plain", html: icon("bolt", 22) }),
       h("div", { class: "tx" }, h("div", { class: "t1" }, "مکان پیشنهادی موزیلا"), h("div", { class: "t2" }, "نزدیک‌ترین سرور (Anycast)، مثل خود فایرفاکس"))));
-    for (const c of list.filter((x) => x.cc !== "REC").sort((x, y) => countryName(x.cc).localeCompare(countryName(y.cc), "fa"))) {
+    for (const c of list.filter((x) => x.cc !== "REC").sort((x, y) => (!!x.locked - !!y.locked) || countryName(x.cc).localeCompare(countryName(y.cc), "fa"))) {
       lc.append(h("div", { class: "row", onclick: () => { setEP("fx", { cc: c.cc }); paint(); } }, radio(f.cc === c.cc), flagImg(c.cc, "flag sm"),
-        h("div", { class: "tx" }, h("div", { class: "t1" }, countryName(c.cc)), h("div", { class: "t2 ltr", style: { textAlign: "start" } }, c.servers[0]?.host || ""))));
+        h("div", { class: "tx" }, h("div", { class: "t1" }, countryName(c.cc)), h("div", { class: "t2" }, c.locked ? "ممکن است برای حساب رایگان بسته باشد؛ اگر وصل نشد، مکان پیشنهادی امتحان می‌شود" : h("span", { class: "ltr" }, c.servers[0]?.host || "")))));
     }
     body.push(sec(`کشورها (${fa(list.filter((x) => x.cc !== "REC").length)})`), lc);
     if (!list.length) body.push(card(row({ icon: "refresh", t1: "دریافت فهرست کشورها", t2: "از سرور تنظیمات موزیلا (Remote Settings)", onClick: async () => { try { list = await firefox.countries(true); paint(); } catch (e) { toast(fxErrFa(e)); } } })));

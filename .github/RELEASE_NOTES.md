@@ -15,6 +15,13 @@
 - **`windows-x64-setup.exe`**: نصب‌کننده (پیشنهادی)
 - **`windows-x64-portable.zip`**: بدون نصب؛ از حالت فشرده خارج و اجرا کنید
 
+### ✨ تازه‌های ۱.۰.۳ (ویندوز · Firefox VPN)
+- **حل خودکار سد ضدربات موزیلا (خطای ۴۰۶)** مثل نسخه‌ی اندروید؛ ورود و گرفتن مجوز دیگر با این خطا متوقف نمی‌شود
+- **رسیدن به سرورهای موزیلا بدون موتور دیگر:** اگر اتصال مستقیم فیلتر باشد، خودکار با تکه‌کردن TLS یا TCP وصل می‌شود
+- نمایش سهمیه‌ی ماهانه از پاسخ موزیلا، علامت کشورهایی که برای حساب رایگان بسته‌اند
+- بعد از باز کردن دوباره‌ی برنامه وسط اتصال، تمدید خودکار مجوز ادامه پیدا می‌کند
+- رفع چند خطای کوچک (ساعت اشتباه کامپیوتر، تمدید مجوز منقضی‌شده)
+
 ### ✨ تازه‌های ۱.۰.۲
 - **Firefox VPN در ویندوز:** ورود با ایمیل و رمز حساب فایرفاکس و کد تأیید ایمیل، انتخاب کشور، HTTP/2 و HTTP/1.1 و ضدفیلتر (تکه‌کردن TLS و TCP)، تمدید خودکار مجوز اتصال
 - **آیکون تازه‌ی صابی پینگ** در اندروید، ویندوز، سایت و همه‌جای برنامه
@@ -24,6 +31,8 @@
 </div>
 
 ---
+
+**New in 1.0.3:** Firefox VPN on Windows now solves Mozilla's Fastly bot challenge (HTTP 406), reaches Mozilla through a TLS/TCP-split relay when the direct handshake is filtered, shows the monthly quota and marks locked countries.
 
 **New in 1.0.2:** Firefox VPN on Windows (Firefox account sign-in, countries, HTTP/2 + HTTP/1.1, anti-filter) and the new SABI PING icon.
 
