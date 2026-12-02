@@ -1218,7 +1218,10 @@ async fn http_request(req: HttpReq) -> Result<Value, String> {
     if !(req.url.starts_with("https://") || req.url.starts_with("http://")) {
         return Err("BAD_URL".into());
     }
-    tauri::async_runtime::spawn_blocking(move || {
+    tauri::async_runtime::spawn_blocking(move || http_blocking(req)).await.map_err(|e| e.to_string())?
+}
+
+fn http_blocking(req: HttpReq) -> Result<Value, String> {
         let secs = if req.timeout == 0 { 20 } else { req.timeout.min(120) };
         let mut b = ureq::AgentBuilder::new().timeout(Duration::from_secs(secs)).user_agent("SabiPing/1.0");
         if let Some(ip) = req.resolve.clone().filter(|s| !s.is_empty()) {
@@ -1270,9 +1273,6 @@ async fn http_request(req: HttpReq) -> Result<Value, String> {
         let mut body = String::new();
         resp.into_reader().take(8 * 1024 * 1024).read_to_string(&mut body).map_err(|e| e.to_string())?;
         Ok(json!({"status": status, "body": body, "headers": headers, "via": if via_tunnel { "tunnel" } else if req.split.is_empty() { "direct" } else { req.split.as_str() }}))
-    })
-    .await
-    .map_err(|e| e.to_string())?
 }
 
 /// Fresh WireGuard (curve25519) key pair, base64.
@@ -1919,8 +1919,51 @@ fn dump_configs(dir: &str, outbounds: &str) -> std::io::Result<()> {
     Ok(())
 }
 
+/// `sabi-ping --reach-test <out.txt>`: CI check that Mozilla's control plane answers directly and
+/// through both ClientHello-splitting relays (informational).
+fn reach_test(out: &str) -> std::io::Result<()> {
+    let mut lines = vec![];
+    let login = r#"{"email":"sabi-ping-ci-probe@example.com","authPW":"0000000000000000000000000000000000000000000000000000000000000000","reason":"signin"}"#;
+    let probes: [(&str, &str, Option<&str>); 4] = [
+        ("GET", "https://accounts.firefox.com/", None),
+        ("GET", "https://vpn.mozilla.org/", None),
+        ("GET", "https://firefox.settings.services.mozilla.com/v1/buckets/main/collections/vpn-serverlist/records", None),
+        ("POST", "https://api.accounts.firefox.com/v1/account/login", Some(login)),
+    ];
+    for (method, url, body) in probes {
+        for split in ["", "record", "tcp"] {
+            let req = HttpReq {
+                method: method.to_string(),
+                url: url.to_string(),
+                headers: vec![("Content-Type".to_string(), "application/json".to_string())],
+                body: body.map(|b| b.to_string()),
+                timeout: 20,
+                split: split.to_string(),
+                no_redirect: true,
+                ..Default::default()
+            };
+            let mode = if split.is_empty() { "direct" } else { split };
+            let t0 = Instant::now();
+            let line = match http_blocking(req) {
+                Ok(v) => {
+                    let body = v["body"].as_str().unwrap_or("");
+                    let snippet: String = body.chars().filter(|c| !c.is_control()).take(90).collect();
+                    format!("{mode:<6} {method:<4} {url} -> HTTP {} in {} ms | {snippet}", v["status"], t0.elapsed().as_millis())
+                }
+                Err(e) => format!("{mode:<6} {method:<4} {url} -> ERROR {e}"),
+            };
+            lines.push(line);
+        }
+    }
+    std::fs::write(out, lines.join("\n") + "\n")
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.len() >= 3 && args[1] == "--reach-test" {
+        let code = if reach_test(&args[2]).is_ok() { 0 } else { 1 };
+        std::process::exit(code);
+    }
     if args.len() >= 4 && args[1] == "--dump-configs" {
         let code = if dump_configs(&args[2], &args[3]).is_ok() { 0 } else { 1 };
         std::process::exit(code);

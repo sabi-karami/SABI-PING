@@ -24,4 +24,9 @@ sleep 11
 for i in $(seq 0 $((n-1))); do [ "$(cat /tmp/p$i 2>/dev/null)" = "204" ] && ok=$((ok+1)); done
 echo "LIVE  $ok / $n servers answered through Xray from the CI runner"
 kill $XP 2>/dev/null
+# Firefox VPN control plane (informational): Rust reach relays, then the app's firefox.js.
+rm -f reach.txt; "$T/sabi-ping.exe" --reach-test "$PWD/reach.txt"
+for i in $(seq 1 240); do [ -f reach.txt ] && break; sleep 1; done
+sed 's/^/REACH /' reach.txt 2>/dev/null || echo "REACH no output"
+timeout 120 node ci/fxtest.mjs || echo "fxtest exited $?"
 exit $fail
