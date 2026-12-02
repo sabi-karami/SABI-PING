@@ -22,7 +22,7 @@ export default function engines() {
     const sel = engineSel(), on = C.state === "on";
     el.append(h("div", { class: "ptitle" }, "موتورها"),
       h("div", { class: "psub" }, "موتور، راهی است که صابی پینگ از فیلتر عبور می‌کند. اگر مطمئن نیستید Auto را نگه دارید."));
-    const chain = autoOrder().filter((x) => autoOn()[x]).map(engineName).join("  →  ");
+    const chain = autoOrder().filter((x) => autoOn()[x] && !ENGINE[x]?.android).map(engineName).join("  →  ");
     el.append(h("div", { class: "card", style: sel === "auto" ? { outline: "1.5px solid var(--tint2)" } : null },
       h("div", { class: "auto", onclick: () => { pick("auto"); paint(); } }, radio(sel === "auto"),
         h("span", { class: "ai", html: icon("sparkle", 30) }),

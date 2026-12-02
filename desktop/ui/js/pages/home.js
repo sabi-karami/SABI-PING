@@ -103,7 +103,7 @@ export default function home() {
     const tip = mapEl.querySelector(".tip");
     const t = tipFor();
     tip.classList.toggle("on", t.on);
-    tip.innerHTML = ""; tip.append(h("b", null, t.name), h("small", null, t.sub), h("div", { class: "ip" }, t.ip));
+    tip.innerHTML = ""; tip.append(h("b", null, t.name), h("small", null, t.sub), h("div", { class: "ip en" }, t.ip));
     if (key === mapKey && !force) return;
     mapKey = key;
     try {

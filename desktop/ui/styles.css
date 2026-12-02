@@ -161,7 +161,7 @@ textarea.field { min-height: 110px; resize: vertical; line-height: 1.7; font-siz
 .power .arc { position: absolute; inset: -7px; width: calc(100% + 14px); height: calc(100% + 14px); animation: rot 1.2s linear infinite; display: none; }
 .power.busy .arc { display: block; }
 .btn-flat .power { box-shadow: none; } .btn-ring .power { box-shadow: 0 0 0 4px var(--accent), 0 8px 18px rgba(0, 0, 0, .12); }
-.status { margin-top: calc(var(--pd) / 2 + 30px); text-align: center; min-height: 74px; padding: 0 16px; }
+.status { margin-top: calc(var(--pd) / 2 + 12px); text-align: center; min-height: 52px; padding: 0 16px; }
 .status .l1 { display: inline-flex; align-items: center; gap: 10px; font-size: calc(19px * var(--fs)); font-weight: 600; }
 .status .l1 .sep { width: 1.5px; height: 22px; background: var(--dim); opacity: .6; border-radius: 1px; }
 .status .l2 { color: var(--dim); margin-top: 6px; font-size: .95em; }
@@ -345,3 +345,8 @@ input[type=range] { width: 100%; accent-color: var(--accent); height: 28px; }
 .page:has(> .fabwrap) { display: flex; flex-direction: column; min-height: 100%; box-sizing: border-box; }
 .page:has(> .fabwrap) > .fabwrap { margin-top: auto; }
 .en { font-family: "Segoe UI", Roboto, system-ui, sans-serif; direction: ltr; unicode-bidi: isolate; }
+/* side-by-side cards line up (the .card + .card gap is for stacked cards only) */
+.grid2 > .card + .card { margin-top: 0; }
+/* weekly bars sit on the left in RTL like HomeTab.kt (the bars row itself is dir=ltr) */
+.bcard { position: relative; }
+.bcard .bars { inset-inline-end: auto; right: auto; left: 16px; }
