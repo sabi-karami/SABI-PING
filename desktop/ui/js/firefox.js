@@ -304,6 +304,8 @@ async function call(method, url, { json = undefined, bearer = null, session = nu
     let r;
     try { r = await send(method, url, { headers, body, timeout }); }
     catch (e) { throw new FxError("FX_REACH", String(e)); }
+    // Mozilla's edge rejects browser-like UAs on the FxA API with a bare 406 (CI-verified); the VPN client UA is accepted.
+    if (r.status === 406 && ua !== CP_UA && !r.body) { ua = CP_UA; continue; }
     if (r.status === 406 && attempt < 3 && TRUSTED.includes(hostOf(url))) {
       try { await solveChallenge(new URL(url).origin); } catch (e) { throw new FxError("FX_BLOCKED", String(e?.message || e)); }
       continue;
