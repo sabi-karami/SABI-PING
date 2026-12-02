@@ -1275,6 +1275,117 @@ fn http_blocking(req: HttpReq) -> Result<Value, String> {
         Ok(json!({"status": status, "body": body, "headers": headers, "via": if via_tunnel { "tunnel" } else if req.split.is_empty() { "direct" } else { req.split.as_str() }}))
 }
 
+// ───── Firefox sign-in in Mozilla's own page (port of FoxySignInScreen.kt) ─────
+
+const FX_LOGIN_URL: &str = "https://accounts.firefox.com/?context=fx_desktop_v3&service=sync&action=email";
+const FX_WEB_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:159.0) Gecko/20100101 Firefox/159.0";
+const FX_HOOK_JS: &str = r#"(function(){
+  if (window.__sabiFx) return; window.__sabiFx = 1;
+  var h = location.hostname;
+  if (h !== 'accounts.firefox.com' && !/\.firefox\.com$/.test(h)) return;
+  try { var r = document.documentElement; r.setAttribute('data-theme','light'); r.style.colorScheme = 'light'; } catch (e) {}
+  var go = function (p, q) { location.href = 'https://sabiping.fxlogin.invalid/' + p + '?' + q; };
+  var reply = function (id, mid, cmd, data) {
+    var d = { id: id, message: { messageId: mid, command: cmd, data: data } };
+    window.dispatchEvent(new CustomEvent('WebChannelMessageToContent', { detail: d }));
+    document.dispatchEvent(new CustomEvent('WebChannelMessageToContent', { detail: d }));
+  };
+  var last = '';
+  var on = function (e) {
+    var d = e.detail;
+    if (typeof d === 'string') { try { d = JSON.parse(d); } catch (x) { return; } }
+    if (!d || !d.message) return;
+    var id = d.id || 'account_updates', m = d.message, c = m.command, data = m.data || {}, mid = m.messageId;
+    if (c === 'fxaccounts:fxa_status') { reply(id, mid, c, { capabilities: {}, signedInUser: null }); return; }
+    if (c === 'fxaccounts:can_link_account') { reply(id, mid, c, { ok: true }); return; }
+    if (c === 'fxaccounts:login' || c === 'fxaccounts:oauth_login') {
+      if (mid) reply(id, mid, c, { ok: true });
+      var t = String(data.sessionToken || data.token || '').trim().toLowerCase();
+      if (/^[0-9a-f]{64}$/.test(t) && t !== last) {
+        last = t;
+        setTimeout(function () { go('done', 'token=' + t + '&email=' + encodeURIComponent(data.email || '')); }, 80);
+      }
+      return;
+    }
+    if (mid) reply(id, mid, c, { ok: true });
+  };
+  window.addEventListener('WebChannelMessageToChrome', on);
+  document.addEventListener('WebChannelMessageToChrome', on);
+  setTimeout(function () { if (/client challenge/i.test(document.title || '')) go('stuck', 'x=1'); }, 12000);
+})();"#;
+
+/// Opens accounts.firefox.com in an app window with the WebChannel hook. The page hands the
+/// session token over by navigating to https://sabiping.fxlogin.invalid/done?token=..., which
+/// is intercepted here and emitted to the main window as `fx-session`. The window has no IPC.
+#[tauri::command]
+async fn fx_web_login(app: AppHandle, mode: String, firefox_ua: bool) -> Result<String, String> {
+    use tauri::{Emitter, WebviewUrl, WebviewWindowBuilder};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    for (label, w) in app.webview_windows() {
+        if label.starts_with("fxlogin") {
+            let _ = w.destroy();
+        }
+    }
+    let label = format!("fxlogin{}", SEQ.fetch_add(1, Ordering::SeqCst));
+    let url = FX_LOGIN_URL.parse::<tauri::Url>().map_err(|e| e.to_string())?;
+    let split = mode == "record" || mode == "tcp";
+    let dir = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|e| e.to_string())?
+        .join(format!("fxlogin-{}-{}", if split { mode.as_str() } else { "direct" }, if firefox_ua { "fx" } else { "std" }));
+    let h = app.clone();
+    let lab = label.clone();
+    let mut b = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(url))
+        .title("ورود به حساب فایرفاکس — SABI PING")
+        .inner_size(480.0, 720.0)
+        .initialization_script(FX_HOOK_JS)
+        .data_directory(dir)
+        .on_navigation(move |u| {
+            if u.host_str() == Some("sabiping.fxlogin.invalid") {
+                let mut token = String::new();
+                let mut email = String::new();
+                for (k, v) in u.query_pairs() {
+                    if k == "token" {
+                        token = v.into_owned();
+                    } else if k == "email" {
+                        email = v.into_owned();
+                    }
+                }
+                let _ = h.emit("fx-session", json!({"label": lab, "path": u.path(), "token": token, "email": email}));
+                return false;
+            }
+            true
+        });
+    if firefox_ua {
+        b = b.user_agent(FX_WEB_UA);
+    }
+    if split {
+        let port = reach_port(&mode).ok_or_else(|| "SPLIT_RELAY".to_string())?;
+        let p = format!("http://127.0.0.1:{port}").parse::<tauri::Url>().map_err(|e| e.to_string())?;
+        b = b.proxy_url(p);
+    }
+    let w = b.build().map_err(|e| e.to_string())?;
+    let h2 = app.clone();
+    let lab2 = label.clone();
+    w.on_window_event(move |e| {
+        if let tauri::WindowEvent::Destroyed = e {
+            let _ = h2.emit("fx-closed", lab2.clone());
+        }
+    });
+    let _ = w.set_focus();
+    Ok(label)
+}
+
+#[tauri::command]
+async fn fx_web_login_close(app: AppHandle) {
+    for (label, w) in app.webview_windows() {
+        if label.starts_with("fxlogin") {
+            let _ = w.close();
+        }
+    }
+}
+
 /// Fresh WireGuard (curve25519) key pair, base64.
 #[tauri::command]
 fn wg_keypair() -> Value {
@@ -1990,7 +2101,7 @@ fn main() {
             start, stop, status, logs, probe, test_servers, fetch_text, is_admin, relaunch_admin, open_url, engine_versions,
             http_request, wg_keypair, wg_public, md5_hex, tcp_ping, dns_bench, set_dns, list_processes, clipboard_read,
             save_text, qr_svg, qr_decode, qr_scan_screen, lan_ip, set_autostart, get_autostart, launched_at_startup,
-            geph_rpc, geph_daemon, aux_stop, engine_present, speed_probe, speed_start, speed_status, speed_cancel, block_proxy
+            geph_rpc, geph_daemon, aux_stop, engine_present, speed_probe, speed_start, speed_status, speed_cancel, block_proxy, fx_web_login, fx_web_login_close
         ])
         .build(tauri::generate_context!())
         .expect("failed to start SABI PING")

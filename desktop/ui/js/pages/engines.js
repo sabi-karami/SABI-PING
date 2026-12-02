@@ -196,38 +196,86 @@ const FX_ERR = {
   142: "موزیلا ورود از این‌جا را نپذیرفت؛ یک بار در سایت accounts.firefox.com وارد شوید", 160: "ورود دومرحله‌ای فعال است؛ کد برنامه‌ی Authenticator را بزنید",
   183: "کد تأیید اشتباه یا منقضی است", 152: "کد تأیید اشتباه است", 110: "نشست منقضی شده؛ دوباره وارد شوید",
 };
-const fxErrFa = (e) => (e?.errno && FX_ERR[e.errno]) || errText(e?.code ? e.code + ":" + (e.message || "") : e) + (e?.code === "FX_API" && e.message ? " — " + e.message : "");
+const FX_CODE_FA = { FX_REACH: "به سرور موزیلا وصل نشد (شبکه یا فیلتر)", FX_BLOCKED: "سرور موزیلا درخواست را رد کرد", FX_UNVERIFIED: "ورود هنوز تأیید نشده؛ کد ایمیل را در صفحه‌ی موزیلا بزنید", NEEDS_LOGIN: "نشست منقضی شد؛ دوباره وارد شوید", FX_INPUT: "ایمیل و رمز را کامل وارد کنید" };
+const fxErrFa = (e) => {
+  if (e?.errno && FX_ERR[e.errno]) return FX_ERR[e.errno];
+  const raw = String(e?.message || e || "").slice(0, 200);
+  const fa0 = (e?.code && FX_CODE_FA[e.code]) || errText(e?.code ? e.code + ":" + raw : e);
+  return fa0 + (raw && !fa0.includes(raw) ? " — " + raw : "") + (e?.errno ? " (errno " + e.errno + ")" : "");
+};
+let fxLastErr = "", fxWebState = "";
 export function firefoxPage() {
   const el = h("div");
   let busy = false, list = load("fx.list", null)?.list || [];
+  /** Mozilla's own sign-in page in an app window (like Android); it hands back a session token. */
+  const startWeb = async (firefoxUa) => {
+    if (busy) return; busy = true; fxLastErr = ""; fxWebState = "در حال پیدا کردن مسیر به موزیلا…"; paint();
+    const ev = window.__TAURI__?.event;
+    const offs = [];
+    try {
+      if (!ev) throw new Error("event API unavailable");
+      const mode = await firefox.reach();
+      let label = "";
+      const done = new Promise((res, rej) => {
+        offs.push(ev.listen("fx-session", (e) => {
+          const p = e.payload || {};
+          if (p.label && label && p.label !== label) return;
+          if (p.path === "/done" && p.token) res(p);
+          else if (p.path === "/stuck" && firefoxUa) res({ stuck: true });
+        }));
+        offs.push(ev.listen("fx-closed", (e) => { if (label && e.payload === label) rej(Object.assign(new Error("closed"), { code: "FX_CLOSED" })); }));
+      });
+      await Promise.all(offs);
+      label = await invoke("fx_web_login", { mode, firefoxUa });
+      fxWebState = "صفحه‌ی ورود موزیلا باز شد؛ همان‌جا وارد شوید…"; paint();
+      const p = await done;
+      (await Promise.all(offs)).forEach((u) => u()); offs.length = 0;
+      if (p.stuck) { busy = false; fxWebState = ""; return startWeb(false); }
+      await invoke("fx_web_login_close").catch(() => {});
+      fxWebState = "در حال گرفتن مجوز وی‌پی‌ان از موزیلا…"; paint();
+      await firefox.webSession(p.token, p.email);
+      toast("وارد شدید؛ Firefox VPN آماده است"); setEngine("firefox");
+    } catch (e) {
+      if (e?.code !== "FX_CLOSED") fxLastErr = fxErrFa(e);
+    }
+    for (const u of await Promise.all(offs).catch(() => [])) try { u(); } catch {}
+    busy = false; fxWebState = ""; paint();
+  };
   const paint = () => {
     el.innerHTML = "";
     const a = firefox.get(), f = EP("fx", { cc: "", protocol: "auto", antiFilter: "auto" });
     const body = [];
     if (!a || (!a.refreshToken && !a.accessToken && !a.session)) {
       const em = field({ placeholder: "ایمیل حساب فایرفاکس", mono: true, type: "email" }), pw = field({ placeholder: "رمز عبور", type: "password" });
-      const msg = h("div", { class: "t2", style: { marginTop: "8px" } });
+      const msg = h("div", { class: "t2", style: { marginTop: "8px", color: "var(--bad, #e5484d)", whiteSpace: "pre-wrap" } }, fxLastErr);
       const go = btn("ورود", async () => {
-        if (busy) return; busy = true; go.disabled = true; go.textContent = "در حال ورود…"; msg.textContent = "";
+        if (busy) return; busy = true; go.disabled = true; go.textContent = "در حال ورود…"; fxLastErr = "";
         try {
           const r = await firefox.login(em.value, pw.value);
           pw.value = "";
           if (r.verified) { toast("وارد شدید؛ Firefox VPN آماده است"); setEngine("firefox"); }
           else toast(r.method === "totp-2fa" ? "کد برنامه‌ی Authenticator را وارد کنید" : "موزیلا یک کد تأیید به ایمیل‌تان فرستاد");
-        } catch (e) { msg.textContent = fxErrFa(e); }
+        } catch (e) { fxLastErr = fxErrFa(e); }
         busy = false; paint();
       });
+      const web = btn(fxWebState || "ورود با صفحه‌ی موزیلا (پیشنهادی)", () => startWeb(true));
+      if (busy) web.disabled = true;
       body.push(sec("ورود به حساب فایرفاکس"), h("div", { class: "card cardpad" },
-        h("div", { class: "t2", style: { marginBottom: "10px" } }, "همان وی‌پی‌ان رایگانِ داخل مرورگر فایرفاکس. ایمیل و رمز مستقیم به سرور موزیلا (accounts.firefox.com) فرستاده می‌شود؛ رمز ذخیره نمی‌شود، فقط نشست ورود روی همین کامپیوتر نگه داشته می‌شود."),
-        em, h("div", { style: { height: "8px" } }), pw, h("div", { style: { height: "12px" } }), go, msg,
+        h("div", { class: "t2", style: { marginBottom: "10px" } }, "همان وی‌پی‌ان رایگانِ داخل مرورگر فایرفاکس. صفحه‌ی رسمی ورود موزیلا داخل برنامه باز می‌شود؛ ایمیل، رمز و کد تأیید را همان‌جا بزنید. رمز به برنامه نمی‌رسد و فقط نشست ورود روی همین کامپیوتر نگه داشته می‌شود."),
+        web, msg,
+        h("div", { style: { display: "flex", gap: "8px", marginTop: "10px", flexWrap: "wrap" } },
+          btn("صفحه گیر کرد؟ باز کردن با مرورگر عادی", () => startWeb(false), "ghost sm"),
+          busy ? btn("بستن صفحه‌ی ورود", () => invoke("fx_web_login_close").catch(() => {}), "ghost sm") : null),
+        h("details", { style: { marginTop: "14px" } }, h("summary", { class: "t2", style: { cursor: "pointer" } }, "ورود با ایمیل و رمز (روش قدیمی)"),
+          h("div", { style: { marginTop: "10px" } }, em, h("div", { style: { height: "8px" } }), pw, h("div", { style: { height: "12px" } }), go)),
         h("div", { class: "t2", style: { marginTop: "10px" } }, "اگر سایت موزیلا باز نمی‌شود، اول با یک موتور دیگر (مثلاً WARP یا Psiphon) وصل شوید و بعد وارد شوید. حساب ندارید؟ ",
           h("a", { href: "#", class: "acc", onclick: (ev) => { ev.preventDefault(); invoke("open_url", { url: "https://accounts.firefox.com/signup" }).catch(() => {}); } }, "ساخت حساب رایگان فایرفاکس"))));
     } else if (!a.refreshToken && !a.accessToken && a.verified) {
       // Session confirmed, but the VPN token exchange did not finish (network); retry it.
-      const msg = h("div", { class: "t2", style: { marginTop: "8px" } });
+      const msg = h("div", { class: "t2", style: { marginTop: "8px", color: "var(--bad, #e5484d)", whiteSpace: "pre-wrap" } }, fxLastErr);
       const go = btn("تکمیل ورود", async () => {
-        if (busy) return; busy = true; go.disabled = true; go.textContent = "در حال تکمیل…"; msg.textContent = "";
-        try { await firefox.finish(); toast("وارد شدید؛ Firefox VPN آماده است"); setEngine("firefox"); } catch (e) { msg.textContent = fxErrFa(e); }
+        if (busy) return; busy = true; go.disabled = true; go.textContent = "در حال تکمیل…"; fxLastErr = "";
+        try { await firefox.finish(); toast("وارد شدید؛ Firefox VPN آماده است"); setEngine("firefox"); } catch (e) { fxLastErr = fxErrFa(e); }
         busy = false; paint();
       });
       body.push(sec("تکمیل ورود"), h("div", { class: "card cardpad" },
@@ -237,11 +285,11 @@ export function firefoxPage() {
       // Signed in but Mozilla wants the emailed / authenticator code first.
       const totp = a.method === "totp-2fa";
       const code = field({ placeholder: totp ? "کد ۶ رقمی Authenticator" : "کد ۶ رقمی ایمیل", mono: true });
-      const msg = h("div", { class: "t2", style: { marginTop: "8px" } });
+      const msg = h("div", { class: "t2", style: { marginTop: "8px", color: "var(--bad, #e5484d)", whiteSpace: "pre-wrap" } }, fxLastErr);
       const go = btn("تأیید", async () => {
-        if (busy) return; busy = true; go.disabled = true; go.textContent = "در حال تأیید…"; msg.textContent = "";
+        if (busy) return; busy = true; go.disabled = true; go.textContent = "در حال تأیید…"; fxLastErr = "";
         try { await firefox.verify(code.value); toast("وارد شدید؛ Firefox VPN آماده است"); setEngine("firefox"); }
-        catch (e) { msg.textContent = fxErrFa(e); }
+        catch (e) { fxLastErr = fxErrFa(e); }
         busy = false; paint();
       });
       body.push(sec("تأیید ورود"), h("div", { class: "card cardpad" },

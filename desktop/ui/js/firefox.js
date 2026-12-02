@@ -109,7 +109,21 @@ export function cookieHeader(url, list) {
 const MODES = ["direct", "record", "tcp"];
 let reach = { mode: "direct", at: 0 };
 export const reachMode = () => reach.mode;
+/** Finds a working path to Mozilla with a short GET (any HTTP answer counts), so a POST never waits on a blackholed path. */
+export async function probeReach() {
+  if (Date.now() - reach.at < 10 * 60e3) return reach.mode;
+  for (const m of MODES) {
+    try {
+      const r = await http("GET", "https://api.accounts.firefox.com/__heartbeat__", { headers: [["User-Agent", CP_UA], ["Accept", "application/json"]], proxy: true, split: m === "direct" ? "" : m, timeout: 8 });
+      if (r.via === "tunnel") return "direct";
+      reach = { mode: m, at: Date.now() };
+      return m;
+    } catch {}
+  }
+  return "direct";
+}
 async function reachHttp(method, url, opts) {
+  if (method !== "GET" && Date.now() - reach.at >= 10 * 60e3) await probeReach();
   const fresh = Date.now() - reach.at < 10 * 60e3;
   const order = fresh ? [reach.mode, ...MODES.filter((m) => m !== reach.mode)] : MODES;
   let last;
@@ -340,7 +354,23 @@ async function oauthFromSession(session) {
     if (r.status === 400 && (last.errno === 104 || last.errno === 138)) throw new FxError("FX_UNVERIFIED", last.message, last.errno);
     if (r.status === 401 && (last.errno === 110 || last.errno === 111)) throw new FxError("NEEDS_LOGIN", "session expired", last.errno);
   }
+  // Fallback used by the Android engine: OAuth authorization code + PKCE signed with the session.
+  try { return await oauthCode(session); } catch (e) { if (e.code === "FX_UNVERIFIED") throw e; }
   throw last;
+}
+async function oauthCode(session) {
+  const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
+  const challenge = b64url(await crypto.subtle.digest("SHA-256", te.encode(verifier)));
+  const state = b64url(crypto.getRandomValues(new Uint8Array(16)));
+  const r = await call("POST", FXA + "/oauth/authorization", { json: { client_id: CLIENT_ID, response_type: "code", scope: SCOPE, state, access_type: "offline", code_challenge: challenge, code_challenge_method: "S256" }, session });
+  if (r.status !== 200 || !r.j?.code || r.j.state !== state) {
+    const e = fxaFail(r);
+    if (e.errno === 104 || e.errno === 138) throw new FxError("FX_UNVERIFIED", e.message, e.errno);
+    throw e;
+  }
+  const t = await call("POST", OAUTH_ALT, { json: { client_id: CLIENT_ID, grant_type: "authorization_code", code: r.j.code, code_verifier: verifier } });
+  if (t.status === 200 && t.j?.access_token) return t.j;
+  throw fxaFail(t);
 }
 function storeTokens(a, t) {
   a.accessToken = t.access_token;
@@ -373,6 +403,23 @@ export const firefox = {
     }
     throw new FxError("FX_API", "login");
   },
+  /** Session token handed over by Mozilla's own sign-in page (in-app window, like Android). */
+  async webSession(token, email = "") {
+    token = String(token || "").trim().toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(token)) throw new FxError("FX_INPUT", "token");
+    const a = { email: String(email || ""), session: token, verified: false, method: "", created: Date.now(), web: true };
+    put(a);
+    // Mozilla's page may still be confirming (email code); wait up to ~3 minutes.
+    for (let i = 0; i < 60 && !a.verified; i++) {
+      const r = await call("GET", FXA + "/recovery_email/status", { session: token, timeout: 15 }).catch(() => null);
+      if (r?.status === 200 && r.j) { if (r.j.email && !a.email) a.email = r.j.email; if (r.j.verified) { a.verified = true; put(a); break; } }
+      else if (r?.status === 401) throw new FxError("NEEDS_LOGIN", "session expired", r.j?.errno ?? null);
+      await sleep(3000);
+    }
+    if (!a.verified) throw new FxError("FX_UNVERIFIED", "verification timed out");
+    return firefox.finish();
+  },
+  reach: () => probeReach(),
   /** Step 2: the 6-digit code Mozilla emailed, or the authenticator (TOTP) code. */
   async verify(code) {
     const a = get(); if (!a?.session) throw new FxError("FX_NO_SESSION");
