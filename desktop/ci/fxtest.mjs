@@ -2,7 +2,7 @@
 // Runs the real code against Mozilla from the CI runner: server list, a sign-in with an account that
 // does not exist (expects errno 102 "unknown account"), and the Fastly 406 solver if Mozilla challenges.
 import { mkdirSync, copyFileSync, writeFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
 const here = dirname(fileURLToPath(import.meta.url));
 const tmp = join(here, ".fxtest"); mkdirSync(tmp, { recursive: true });
@@ -24,7 +24,7 @@ export async function http(method, url, { headers = [], body = null, timeout = 2
   } finally { clearTimeout(t); }
 }`);
 globalThis.__log = [];
-const { firefox, fxServers } = await import(join(tmp, "firefox.js"));
+const { firefox, fxServers } = await import(pathToFileURL(join(tmp, "firefox.js")).href);
 const out = [];
 try { const l = await firefox.countries(true); out.push(`countries: ${l.length} (${l.map((c) => c.cc + (c.locked ? "*" : "")).join(" ")})`); out.push("servers REC: " + JSON.stringify(await fxServers(""))); }
 catch (e) { out.push("countries FAILED: " + (e.code || "") + " " + e.message); }

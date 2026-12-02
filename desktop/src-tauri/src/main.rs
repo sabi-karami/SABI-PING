@@ -1923,19 +1923,32 @@ fn dump_configs(dir: &str, outbounds: &str) -> std::io::Result<()> {
 /// through both ClientHello-splitting relays (informational).
 fn reach_test(out: &str) -> std::io::Result<()> {
     let mut lines = vec![];
-    let login = r#"{"email":"sabi-ping-ci-probe@example.com","authPW":"0000000000000000000000000000000000000000000000000000000000000000","reason":"signin"}"#;
-    let probes: [(&str, &str, Option<&str>); 4] = [
-        ("GET", "https://accounts.firefox.com/", None),
-        ("GET", "https://vpn.mozilla.org/", None),
-        ("GET", "https://firefox.settings.services.mozilla.com/v1/buckets/main/collections/vpn-serverlist/records", None),
-        ("POST", "https://api.accounts.firefox.com/v1/account/login", Some(login)),
+    let login = r#"{"email":"sabi-ping-ci-probe@example.com","authPW":"0000000000000000000000000000000000000000000000000000000000000000","reason":"signin","verificationMethod":"email-otp","service":"sync"}"#;
+    let vpn_ua = "MozillaVPN/2.24.0 (sys:windows 10.0)";
+    let ff_ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:159.0) Gecko/20100101 Firefox/159.0";
+    let probes: [(&str, &str, Option<&str>, &str, &[&str]); 7] = [
+        ("GET", "https://accounts.firefox.com/", None, ff_ua, &["", "record", "tcp"]),
+        ("GET", "https://firefox.settings.services.mozilla.com/v1/buckets/main/collections/vpn-serverlist/records", None, ff_ua, &["", "record", "tcp"]),
+        ("POST", "https://api.accounts.firefox.com/v1/account/login?keys=false", Some(login), vpn_ua, &["", "record"]),
+        ("POST", "https://api.accounts.firefox.com/v1/account/login?keys=false", Some(login), ff_ua, &[""]),
+        ("GET", "https://api.accounts.firefox.com/", None, ff_ua, &[""]),
+        ("GET", "https://api.accounts.firefox.com/__heartbeat__", None, vpn_ua, &[""]),
+        ("GET", "https://vpn.mozilla.org/api/v1/fpn/token", None, vpn_ua, &[""]),
     ];
-    for (method, url, body) in probes {
-        for split in ["", "record", "tcp"] {
+    for (method, url, body, ua, splits) in probes {
+        for split in splits.iter().copied() {
+            let mut headers = vec![
+                ("User-Agent".to_string(), ua.to_string()),
+                ("Accept".to_string(), if method == "GET" && body.is_none() && url.ends_with('/') { "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" } else { "application/json" }.to_string()),
+                ("Accept-Encoding".to_string(), "identity".to_string()),
+            ];
+            if body.is_some() {
+                headers.push(("Content-Type".to_string(), "application/json".to_string()));
+            }
             let req = HttpReq {
                 method: method.to_string(),
                 url: url.to_string(),
-                headers: vec![("Content-Type".to_string(), "application/json".to_string())],
+                headers,
                 body: body.map(|b| b.to_string()),
                 timeout: 20,
                 split: split.to_string(),
@@ -1943,14 +1956,16 @@ fn reach_test(out: &str) -> std::io::Result<()> {
                 ..Default::default()
             };
             let mode = if split.is_empty() { "direct" } else { split };
+            let ua_tag = if ua.starts_with("MozillaVPN") { "vpn-ua" } else { "ff-ua" };
             let t0 = Instant::now();
             let line = match http_blocking(req) {
                 Ok(v) => {
                     let body = v["body"].as_str().unwrap_or("");
-                    let snippet: String = body.chars().filter(|c| !c.is_control()).take(90).collect();
-                    format!("{mode:<6} {method:<4} {url} -> HTTP {} in {} ms | {snippet}", v["status"], t0.elapsed().as_millis())
+                    let snippet: String = body.chars().filter(|c| !c.is_control()).take(160).collect();
+                    let hk: Vec<String> = v["headers"].as_object().map(|m| m.keys().cloned().collect()).unwrap_or_default();
+                    format!("{mode:<6} {ua_tag:<6} {method:<4} {url} -> HTTP {} in {} ms | {snippet} | headers: {}", v["status"], t0.elapsed().as_millis(), hk.join(","))
                 }
-                Err(e) => format!("{mode:<6} {method:<4} {url} -> ERROR {e}"),
+                Err(e) => format!("{mode:<6} {ua_tag:<6} {method:<4} {url} -> ERROR {e}"),
             };
             lines.push(line);
         }
