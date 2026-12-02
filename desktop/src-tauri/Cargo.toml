@@ -1,6 +1,6 @@
 [package]
 name = "sabi-ping"
-version = "1.0.3"
+version = "1.0.4"
 description = "SABI PING Desktop — multi-engine VPN for Windows"
 authors = ["Saheb Karami <sahebkarami@gmail.com>"]
 license = "AGPL-3.0-or-later"
