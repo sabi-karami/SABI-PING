@@ -3,15 +3,16 @@
 
 export const CONTACTS = [
   { k: "گیت‌هاب", url: "https://github.com/sabi-karami", icon: "github" },
-  { k: "وب‌سایت", url: "https://www.sahebkarami.com", icon: "globe" },
   { k: "ایمیل", url: "mailto:sahebkarami@gmail.com", icon: "mail" },
   { k: "تلگرام", url: "https://t.me/sahebkarami", icon: "send" },
   { k: "ایکس (X)", url: "https://x.com/sahebkarami", icon: "x" },
-  { k: "@sahebkarami", url: "https://t.me/sahebkarami", icon: "phone", ltr: true },
+  { k: "واتس‌اپ", copy: "sahebkarami", icon: "forum" },
 ];
 export const REPO = "https://github.com/sabi-karami/SABI-PING";
 export const SITE = "https://sabi-ping.saheb-karami.workers.dev";
 export const TELEGRAM = "https://t.me/sahebkarami";
+export const TELEGRAM_ID = "@sahebkarami";
+export const WHATSAPP_ID = "sahebkarami";
 
 export const FREE_SOURCES = [
   ["https://raw.githubusercontent.com/mhammaddawudi/freeport/configs/alive.txt",

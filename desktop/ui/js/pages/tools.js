@@ -1,7 +1,7 @@
 // SABI PING Desktop — sub-pages of «پروفایل»: bypass apps, share, live log, support/update, report, battery, licenses.
 // © 2026 Saheb Karami — AGPL-3.0-or-later
 import { h, icon, fa, invoke, hasBackend, toast, confirmBox, copyText, openUrl, esc, VERSION, http, fetchText } from "../core.js";
-import { REPO, TELEGRAM, engineName } from "../data.js";
+import { REPO, TELEGRAM, TELEGRAM_ID, engineName } from "../data.js";
 import { C, P, setP, onConn } from "../conn.js";
 import { servers, subs } from "../servers.js";
 import { look, setLook } from "../look.js";
@@ -149,7 +149,7 @@ export function supportPage() {
   paintUp();
   el.append(sec("به‌روزرسانی"), up);
   el.append(sec("کمک و ارتباط"), card(
-    row({ icon: "send", t1: "تلگرام صاحب کرمی", t2: h("span", { class: "ltr" }, "@sahebkarami"), onClick: () => openUrl(TELEGRAM) }),
+    row({ icon: "send", t1: "تلگرام صاحب کرمی", t2: h("span", { class: "ltr" }, TELEGRAM_ID), onClick: () => openUrl(TELEGRAM) }),
     row({ icon: "bug", t1: "گزارش مشکل", t2: "گزارش خطا، فایل لاگ و مشخصات دستگاه", onClick: () => router.go("report") })));
   el.append(...creatorGroup());
   el.append(sec("درباره"), card(
@@ -185,7 +185,7 @@ export function reportPage() {
     row({ icon: "bug", t1: "گزارش خطای برنامه", t2: C.error ? "آخرین گزارش خطا؛ برای کپی لمس کنید" : "هنوز خطایی ثبت نشده است", onClick: () => C.error && copyText(`${C.errorCode}: ${C.error}\n${JSON.stringify(C.tries)}`, "گزارش خطا کپی شد") }),
     row({ icon: "desktop", t1: "مشخصات دستگاه", t2: h("span", { class: "ltr" }, `Windows · ${navigator.language} · ${screen.width}×${screen.height}`), onClick: () => copyText(deviceInfo(), "مشخصات کپی شد") })));
   el.append(sec("ارسال"), card(
-    row({ icon: "send", t1: "ارسال در تلگرام", t2: h("span", { class: "ltr" }, "@sahebkarami"), onClick: () => openUrl(TELEGRAM) }),
+    row({ icon: "send", t1: "ارسال در تلگرام", t2: h("span", { class: "ltr" }, TELEGRAM_ID), onClick: () => openUrl(TELEGRAM) }),
     row({ icon: "github", t1: "ثبت در GitHub", t2: "Issues در مخزن صابی پینگ", onClick: () => openUrl(REPO + "/issues/new") }),
     row({ icon: "list", t1: "لاگ زنده", t2: "رویدادهای اتصال را همین حالا ببینید", onClick: () => router.go("logs") })));
   return el;

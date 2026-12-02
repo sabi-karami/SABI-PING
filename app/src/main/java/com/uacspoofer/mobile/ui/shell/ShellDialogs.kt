@@ -212,7 +212,7 @@ private fun updateMessageFa(message: String): String = when {
     message == "Android installer opened. Confirm the update to finish." -> "نصب‌کننده‌ی ${ltr("Android")} باز شد؛ برای پایان، نصب را تأیید کنید."
     message == "Allow installs from this app; the installer will open when you return." -> "اجازه‌ی نصب از این برنامه را بدهید؛ وقتی برگردید نصب‌کننده باز می‌شود."
     message == "Android installer is unavailable" -> "نصب‌کننده‌ی ${ltr("Android")} در دسترس نیست."
-    message == "Update server unreachable" -> "سرور به‌روزرسانی در دسترس نیست. اینترنت یا وی‌پی‌ان را روشن کنید و دوباره امتحان کنید؛ نسخه‌ها در کانال @sahebkarami هم منتشر می‌شوند."
+    message == "Update server unreachable" -> "سرور به‌روزرسانی در دسترس نیست. اینترنت یا وی‌پی‌ان را روشن کنید و دوباره امتحان کنید؛ نسخه‌ها در تلگرام @sahebkarami هم منتشر می‌شوند."
     message == "Could not check GitHub Releases" -> "بررسی نسخه‌های جدید در ${ltr("GitHub")} انجام نشد."
     message == "The update could not be downloaded" -> "به‌روزرسانی دانلود نشد."
     message.startsWith("GitHub Releases returned HTTP ") -> "${ltr("GitHub")} با خطای ${ltr("HTTP " + message.substringAfterLast(' '))} پاسخ داد."

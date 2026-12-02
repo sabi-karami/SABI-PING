@@ -1,7 +1,7 @@
 // SABI PING Desktop — «راهنما», exactly GuideTab.kt: section chips, numbered sections, accordion cards with an action chip.
 // © 2026 Saheb Karami — AGPL-3.0-or-later
 import { h, icon, fa, openUrl } from "../core.js";
-import { GUIDE, TELEGRAM } from "../data.js";
+import { GUIDE, TELEGRAM, TELEGRAM_ID } from "../data.js";
 import { router, card, sec, row } from "../ui.js";
 
 const ROUTE = { auto: "eng/auto" };
@@ -34,7 +34,7 @@ export default function guide() {
     });
   });
   el.append(sec("هنوز سؤال دارید؟"), card(
-    row({ icon: "send", t1: "تلگرام صاحب کرمی", t2: h("span", { class: "ltr" }, "@sahebkarami"), onClick: () => openUrl(TELEGRAM) }),
+    row({ icon: "send", t1: "تلگرام صاحب کرمی", t2: h("span", { class: "ltr" }, TELEGRAM_ID), onClick: () => openUrl(TELEGRAM) }),
     row({ icon: "github", t1: "گیت‌هاب صابی پینگ", t2: h("span", { class: "ltr" }, "github.com/sabi-karami/SABI-PING"), onClick: () => openUrl("https://github.com/sabi-karami/SABI-PING/issues") }),
     row({ icon: "bug", t1: "گزارش مشکل", t2: "فایل لاگ و مشخصات دستگاه را بفرستید", onClick: () => router.go("report") })));
   return el;

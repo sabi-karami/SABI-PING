@@ -1,8 +1,11 @@
 package com.uacspoofer.mobile.ui.shell
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -20,8 +23,7 @@ import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Email
-import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.Phone
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Tag
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -45,12 +47,11 @@ object SabiCreator {
     const val NAME_FA = "صاحب کرمی"
     const val NAME_EN = "Saheb Karami"
     const val GITHUB_URL = "https://github.com/sabi-karami"
-    const val WEBSITE_URL = "https://www.sahebkarami.com"
     const val EMAIL = "sahebkarami@gmail.com"
     const val X_URL = "https://x.com/sahebkarami"
     const val TELEGRAM_URL = "https://t.me/sahebkarami"
-    const val PHONE = "sahebkarami"
-    const val PHONE_DISPLAY = "@sahebkarami"
+    const val TELEGRAM_ID = "@sahebkarami"
+    const val WHATSAPP_ID = "sahebkarami"
 }
 
 /** A red heart that beats twice, rests, and beats again (lub-dub). */
@@ -106,15 +107,13 @@ internal fun CreatorContactsGroup() {
         RowDivider(0.dp)
         SRow(Icons.Outlined.Code, "گیت‌هاب", "github.com/sabi-karami") { creatorOpen(context, SabiCreator.GITHUB_URL) }
         RowDivider()
-        SRow(Icons.Outlined.Language, "وب‌سایت", "sahebkarami.com") { creatorOpen(context, SabiCreator.WEBSITE_URL) }
-        RowDivider()
         SRow(Icons.Outlined.Email, "ایمیل", SabiCreator.EMAIL) { creatorOpen(context, "mailto:" + SabiCreator.EMAIL) }
         RowDivider()
-        SRow(Icons.AutoMirrored.Outlined.Send, "تلگرام", SabiCreator.PHONE_DISPLAY, tint = Color(0xFF2AABEE)) { creatorOpen(context, SabiCreator.TELEGRAM_URL) }
+        SRow(Icons.AutoMirrored.Outlined.Send, "تلگرام", SabiCreator.TELEGRAM_ID, tint = Color(0xFF2AABEE)) { creatorOpen(context, SabiCreator.TELEGRAM_URL) }
         RowDivider()
         SRow(Icons.Outlined.Tag, "ایکس (توییتر)", "@sahebkarami") { creatorOpen(context, SabiCreator.X_URL) }
         RowDivider()
-        SRow(Icons.Outlined.Phone, "تماس تلفنی", SabiCreator.PHONE_DISPLAY, tint = Color(0xFF34D399)) { creatorDial(context) }
+        SRow(Icons.Outlined.Forum, "واتس‌اپ", SabiCreator.WHATSAPP_ID, tint = Color(0xFF25D366)) { creatorCopyWhatsApp(context) }
     }
 }
 
@@ -124,8 +123,16 @@ private fun creatorOpen(context: Context, url: String) {
     }
 }
 
-private fun creatorDial(context: Context) {
+/** WhatsApp has no public username link, so copy the ID and open WhatsApp when it is installed. */
+private fun creatorCopyWhatsApp(context: Context) {
     runCatching {
-        context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + SabiCreator.PHONE)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("WhatsApp", SabiCreator.WHATSAPP_ID))
+        Toast.makeText(context, "آیدی واتس‌اپ کپی شد: " + SabiCreator.WHATSAPP_ID, Toast.LENGTH_SHORT).show()
+    }
+    runCatching {
+        context.packageManager.getLaunchIntentForPackage("com.whatsapp")?.let {
+            context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
     }
 }

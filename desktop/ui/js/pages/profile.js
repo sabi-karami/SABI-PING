@@ -1,6 +1,6 @@
 // SABI PING Desktop — «پروفایل», exactly ProfileTab.kt (+ CreatorContactsGroup). © 2026 Saheb Karami — AGPL-3.0-or-later
-import { h, icon, openUrl, VERSION } from "../core.js";
-import { TELEGRAM } from "../data.js";
+import { h, icon, openUrl, copyText, VERSION } from "../core.js";
+import { TELEGRAM, TELEGRAM_ID, WHATSAPP_ID } from "../data.js";
 import { P, setP } from "../conn.js";
 import { applyLook } from "../look.js";
 import { router, card, sec, row, seg, made } from "../ui.js";
@@ -22,11 +22,10 @@ export function creatorGroup() {
   return [sec("سازنده"), card(
     h("div", { style: { display: "flex", justifyContent: "center", padding: "16px 0", color: "var(--text)", fontSize: "1.05em" } }, made()),
     row({ icon: "code", t1: "گیت‌هاب", t2: h("span", { class: "ltr" }, "github.com/sabi-karami"), onClick: () => openUrl("https://github.com/sabi-karami") }),
-    row({ icon: "globe", t1: "وب‌سایت", t2: h("span", { class: "ltr" }, "sahebkarami.com"), onClick: () => openUrl("https://www.sahebkarami.com") }),
     row({ icon: "mail", t1: "ایمیل", t2: h("span", { class: "ltr" }, "sahebkarami@gmail.com"), onClick: () => openUrl("mailto:sahebkarami@gmail.com") }),
-    row({ icon: "send", t1: "تلگرام", t2: h("span", { class: "ltr" }, "@sahebkarami"), onClick: () => openUrl(TELEGRAM) }),
+    row({ icon: "send", t1: "تلگرام", t2: h("span", { class: "ltr" }, TELEGRAM_ID), onClick: () => openUrl(TELEGRAM) }),
     row({ icon: "x", t1: "ایکس (توییتر)", t2: h("span", { class: "ltr" }, "@sahebkarami"), onClick: () => openUrl("https://x.com/sahebkarami") }),
-    row({ icon: "phone", t1: "تماس تلفنی", t2: h("span", { class: "ltr" }, "@sahebkarami"), onClick: () => openUrl("https://t.me/sahebkarami") }))];
+    row({ icon: "forum", t1: "واتس‌اپ", t2: h("span", { class: "ltr" }, WHATSAPP_ID), onClick: () => copyText(WHATSAPP_ID, "آیدی واتس‌اپ کپی شد: " + WHATSAPP_ID) }))];
 }
 
 export default function profile() {
@@ -53,7 +52,7 @@ export default function profile() {
     row({ icon: "shield", t1: "تست نشت کامل", t2: "IP، DNS و WebRTC در browserleaks.com", onClick: () => openUrl("https://browserleaks.com/ip") })));
   el.append(...creatorGroup());
   el.append(sec("پشتیبانی"), card(
-    row({ icon: "send", t1: "تلگرام صاحب کرمی", t2: h("span", { class: "ltr" }, "@sahebkarami"), onClick: () => openUrl(TELEGRAM) }),
+    row({ icon: "send", t1: "تلگرام صاحب کرمی", t2: h("span", { class: "ltr" }, TELEGRAM_ID), onClick: () => openUrl(TELEGRAM) }),
     row({ icon: "support", t1: "پشتیبانی و به‌روزرسانی", t2: "نسخه‌ی جدید، کد منبع و مجوزها", onClick: () => router.go("support") }),
     row({ icon: "bug", t1: "گزارش مشکل", t2: "فایل لاگ، گزارش خطا و مشخصات دستگاه", onClick: () => router.go("report") })));
   return el;

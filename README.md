@@ -107,10 +107,9 @@
 | | |
 |---|---|
 | 🐙 گیت‌هاب | [github.com/sabi-karami](https://github.com/sabi-karami) |
-| 🌐 وب‌سایت | [sahebkarami.com](https://www.sahebkarami.com) |
 | ✉️ ایمیل | [sahebkarami@gmail.com](mailto:sahebkarami@gmail.com) |
 | ✈️ تلگرام | [@sahebkarami](https://t.me/sahebkarami) |
-| 📞 تماس | [@sahebkarami](https://t.me/sahebkarami) |
+| 💬 واتس‌اپ | `sahebkarami` |
 | 𝕏 ایکس | [@sahebkarami](https://x.com/sahebkarami) |
 
 ## 📜 مجوز
@@ -172,7 +171,7 @@ No accounts, no central server, no analytics. The app only talks to the services
 
 ## 👨‍💻 Maker
 
-**Made with <img src="docs/images/heart.svg" width="20" align="center" alt="❤"> by [Saheb Karami](https://github.com/sabi-karami)** · [sahebkarami.com](https://www.sahebkarami.com) · [sahebkarami@gmail.com](mailto:sahebkarami@gmail.com) · [Telegram](https://t.me/sahebkarami) · [X](https://x.com/sahebkarami)
+**Made with <img src="docs/images/heart.svg" width="20" align="center" alt="❤"> by [Saheb Karami](https://github.com/sabi-karami)** · [sahebkarami@gmail.com](mailto:sahebkarami@gmail.com) · [Telegram](https://t.me/sahebkarami) · [X](https://x.com/sahebkarami)
 
 ## 📜 License
 
