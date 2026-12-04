@@ -28,7 +28,7 @@
 
 ## ✨ صابی پینگ چیست؟
 
-**صابی پینگ** یک برنامهٔ VPN اندروید است، کاملاً فارسی و راست‌به‌چپ، که **۱۰ موتور اتصال** را در یک برنامه جمع کرده است. کافی است دکمهٔ اتصال را بزنید؛ صابی پینگ خودش موتورها را یکی‌یکی امتحان می‌کند، راهی را که روی شبکهٔ شما جواب داده پیدا می‌کند و برای دفعهٔ بعد به خاطر می‌سپارد.
+**صابی پینگ** یک برنامهٔ VPN برای اندروید و ویندوز است، کاملاً فارسی و راست‌به‌چپ، که **۱۰ موتور اتصال** را در یک برنامه جمع کرده است. کافی است دکمهٔ اتصال را بزنید؛ صابی پینگ خودش موتورها را یکی‌یکی امتحان می‌کند، راهی را که روی شبکهٔ شما جواب داده پیدا می‌کند و برای دفعهٔ بعد به خاطر می‌سپارد.
 
 ## 🚀 موتورها
 
@@ -124,7 +124,7 @@
 
 ## ✨ What is SABI PING?
 
-**SABI PING** is a Persian-first Android VPN client that bundles **10 connection engines** in one app. Tap connect and SABI PING tries each engine in turn, finds the route that works on your network, and remembers it for next time.
+**SABI PING** is a Persian-first VPN client for Android and Windows that bundles **10 connection engines** in one app. Tap connect and SABI PING tries each engine in turn, finds the route that works on your network, and remembers it for next time.
 
 ## 🚀 Engines
 
