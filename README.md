@@ -8,8 +8,8 @@
 <sub>Smart multi-engine VPN for Android &amp; Windows</sub>
 
 <p>
-<a href="https://github.com/sabi-karami/SABI-PING/releases/latest"><img src="https://img.shields.io/github/v/release/sabi-karami/SABI-PING?style=for-the-badge&color=7C3AED&label=release" alt="release"></a>
-<a href="https://github.com/sabi-karami/SABI-PING/releases"><img src="https://img.shields.io/github/downloads/sabi-karami/SABI-PING/total?style=for-the-badge&color=FF3D9A" alt="downloads"></a>
+<a href="https://github.com/sabi-karami/SABI-PING/releases/latest"><img src="https://img.shields.io/github/v/release/sabi-karami/SABI-PING?style=for-the-badge&color=00A676&label=release" alt="release"></a>
+<a href="https://github.com/sabi-karami/SABI-PING/releases"><img src="https://img.shields.io/github/downloads/sabi-karami/SABI-PING/total?style=for-the-badge&color=008A61" alt="downloads"></a>
 <img src="https://img.shields.io/badge/Android-7.0%2B-34D399?style=for-the-badge&logo=android&logoColor=white" alt="android">
 <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-22D3EE?style=for-the-badge&logo=windows&logoColor=white" alt="windows">
 <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-5EEAFF?style=for-the-badge" alt="license"></a>
@@ -42,7 +42,7 @@
 | ☁️ **Cloudflare WARP** | وارپ معمولی و «وارپ داخل وارپ» (دو تونل تو در تو) |
 | 🛡️ **Psiphon** | سایفون و سایفون + وارپ، پایدار در سخت‌ترین شبکه‌ها |
 | 🌍 **Geph** | رایگان و ناشناس، بدون ایمیل و رمز، با انتخاب کشور خروجی |
-| 🧅 **Tor + WebTunnel** | شبکهٔ تور با پل WebTunnel و انتخاب کشور خروجی |
+| 🧅 **Tor + پل‌ها** | شبکهٔ تور با پل WebTunnel؛ افزودن پل دستی (در ویندوز obfs4 هم)، دریافت پل تازه از Moat با یک لمس و انتخاب کشور خروجی |
 | 🔐 **WireGuard** | کانفیگ شخصی، Proton VPN یا Windscribe |
 | 🎮 **Game DNS** | فقط DNS از تونل عبور می‌کند؛ کمترین پینگ برای بازی |
 | 🛣️ **Direct** | مسیر مستقیم با روش‌های ضدفیلتر |
@@ -56,7 +56,7 @@
 - ✂️ تونل جداگانه: برنامه‌های دلخواه بیرون از VPN
 - 📶 تست سرعت (Ookla و شاتل)، تست مسیر، سازندهٔ SNI و لاگ زنده
 - 🔋 سه حالت مصرف باتری، ویجت صفحهٔ اصلی و کاشی اتصال سریع
-- 🔄 به‌روزرسانی داخل برنامه، مستقیم از همین مخزن
+- 🔄 به‌روزرسانی داخل برنامه، مستقیم از همین مخزن؛ بعد از دانلود، نصب‌کنندهٔ اندروید خودش باز می‌شود
 
 ## 📥 دانلود و نصب
 
@@ -136,7 +136,7 @@
 | ☁️ **Cloudflare WARP** | WARP and WARP-in-WARP (a second tunnel inside the first) |
 | 🛡️ **Psiphon** | Psiphon and Psiphon + WARP, steady on the toughest networks |
 | 🌍 **Geph** | Free and anonymous, no e-mail or password, exit-country picker |
-| 🧅 **Tor + WebTunnel** | Tor with WebTunnel bridges and exit-country selection |
+| 🧅 **Tor + bridges** | Tor with WebTunnel bridges, your own pasted bridges (obfs4 too on Windows), one-tap fresh bridges from Moat, and exit-country selection |
 | 🔐 **WireGuard** | Your own config, Proton VPN or Windscribe |
 | 🎮 **Game DNS** | Only DNS goes through the tunnel, for the lowest game ping |
 | 🛣️ **Direct** | A direct route with anti-filter techniques |
@@ -148,7 +148,7 @@
 - ✂️ Split tunnelling: keep chosen apps outside the VPN
 - 📶 Speed test (Ookla, Shatel), route test, SNI builder and live log
 - 🔋 Three battery modes, a home-screen widget and a quick-settings tile
-- 🔄 In-app updates straight from this repository
+- 🔄 In-app updates straight from this repository; Android's installer opens by itself once the download finishes
 
 ## 📥 Download
 
