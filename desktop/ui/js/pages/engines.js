@@ -231,9 +231,16 @@ export function firefoxPage() {
       const p = await done;
       (await Promise.all(offs)).forEach((u) => u()); offs.length = 0;
       if (p.stuck) { busy = false; fxWebState = ""; return startWeb(false); }
-      await invoke("fx_web_login_close").catch(() => {});
-      fxWebState = "در حال گرفتن مجوز وی‌پی‌ان از موزیلا…"; paint();
-      await firefox.webSession(p.token, p.email);
+      // Keep Mozilla's window open: if the account asks for an email code, it is typed there.
+      fxWebState = "در حال تأیید ورود… اگر صفحه‌ی موزیلا کد تأیید خواست، همان‌جا وارد کنید"; paint();
+      try {
+        await firefox.webSession(p.token, p.email);
+      } catch (e2) {
+        if (e2?.code === "FX_UNVERIFIED") firefox.forget();
+        throw e2;
+      } finally {
+        await invoke("fx_web_login_close").catch(() => {});
+      }
       toast("وارد شدید؛ Firefox VPN آماده است"); setEngine("firefox");
     } catch (e) {
       if (e?.code !== "FX_CLOSED") fxLastErr = fxErrFa(e);

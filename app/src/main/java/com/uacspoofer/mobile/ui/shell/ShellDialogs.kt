@@ -197,9 +197,16 @@ internal fun AppUpdateDialog(state: UpdateUiState, onUpdate: (AppRelease) -> Uni
         } else {
             Spacer(Modifier.height(18.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (state !is UpdateUiState.Ready) {
-                    SButton(if (state is UpdateUiState.Error) "دوباره" else "دانلود و نصب", { onUpdate(release) }, Modifier.weight(1f), icon = Icons.Outlined.Download)
-                }
+                SButton(
+                    when (state) {
+                        is UpdateUiState.Error -> "دوباره"
+                        is UpdateUiState.Ready -> "نصب"
+                        else -> "دانلود و نصب"
+                    },
+                    { onUpdate(release) },
+                    Modifier.weight(1f),
+                    icon = Icons.Outlined.Download,
+                )
                 SButton(if (state is UpdateUiState.Ready) "بستن" else "بعداً", onDismiss, Modifier.weight(1f), primary = false)
             }
         }
@@ -208,7 +215,7 @@ internal fun AppUpdateDialog(state: UpdateUiState, onUpdate: (AppRelease) -> Uni
 
 private fun ltr(value: String) = "\u2066$value\u2069"
 
-private fun updateMessageFa(message: String): String = when {
+internal fun updateMessageFa(message: String): String = when {
     message == "Android installer opened. Confirm the update to finish." -> "نصب‌کننده‌ی ${ltr("Android")} باز شد؛ برای پایان، نصب را تأیید کنید."
     message == "Allow installs from this app; the installer will open when you return." -> "اجازه‌ی نصب از این برنامه را بدهید؛ وقتی برگردید نصب‌کننده باز می‌شود."
     message == "Android installer is unavailable" -> "نصب‌کننده‌ی ${ltr("Android")} در دسترس نیست."

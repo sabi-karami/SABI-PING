@@ -107,11 +107,21 @@ internal object UpdateUi {
     fun download(context: Context, scope: CoroutineScope, release: AppRelease) {
         if (state is UpdateUiState.Downloading) return
         val manager = AppUpdateManager(context.applicationContext)
+        // The APK is already on disk (e.g. back from the "allow installs" settings page):
+        // open the installer again instead of downloading a second time.
+        if (state is UpdateUiState.Ready && manager.hasPendingApk()) {
+            state = try {
+                UpdateUiState.Ready(release, manager.launchInstaller())
+            } catch (e: Throwable) {
+                UpdateUiState.Error(e.message ?: "Android installer is unavailable", release)
+            }
+            return
+        }
         scope.launch {
             state = UpdateUiState.Downloading(release, 0)
             state = try {
-                manager.downloadAndInstall(release) { p -> state = UpdateUiState.Downloading(release, p) }
-                UpdateUiState.Ready(release, "دانلود تمام شد. برای نصب، اعلان دانلود را لمس کنید.")
+                val message = manager.downloadAndInstall(release) { p -> state = UpdateUiState.Downloading(release, p) }
+                UpdateUiState.Ready(release, message)
             } catch (e: Throwable) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 UpdateUiState.Error(e.message ?: "The update could not be downloaded", release)
@@ -154,7 +164,7 @@ internal fun SupportPage(onBack: () -> Unit, onOpen: (Route) -> Unit) {
                     UpdateUiState.UpToDate -> "برنامه به‌روز است" to "نسخه‌ی ${BuildConfig.VERSION_NAME} آخرین نسخه است"
                     is UpdateUiState.Available -> "نسخه‌ی ${update.release.version} آماده است" to "برای دانلود و نصب لمس کنید"
                     is UpdateUiState.Downloading -> "در حال دانلود ${update.release.version}" to (update.progress?.let { "$it٪" } ?: "…")
-                    is UpdateUiState.Ready -> "دانلود تمام شد" to update.message
+                    is UpdateUiState.Ready -> "دانلود تمام شد" to updateMessageFa(update.message)
                     is UpdateUiState.Error -> "بررسی ناموفق بود" to "اتصال اینترنت را بررسی کنید و دوباره امتحان کنید"
                 }
                 SRow(

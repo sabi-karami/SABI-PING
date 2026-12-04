@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- In-app update: open the Android package installer on the downloaded release APK. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- 1.0.1 extras: re-arm the untrusted Wi-Fi watcher after reboot/update. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Only requested when the user picks "trusted networks" mode: Android hides the Wi-Fi name (SSID) without it. -->
@@ -65,6 +67,17 @@
                 <data android:scheme="mozilla-vpn" android:host="login" />
             </intent-filter>
         </activity>
+
+        <!-- Shares the downloaded update APK with the Android package installer. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_paths" />
+        </provider>
 
         <service
             android:name=".vpn.UacVpnService"

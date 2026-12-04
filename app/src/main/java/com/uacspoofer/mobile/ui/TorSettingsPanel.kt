@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -58,6 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.uacspoofer.mobile.core.ConnectionState
@@ -96,6 +98,9 @@ internal fun TorSettingsScreen(onBack: () -> Unit, onOpenCountries: () -> Unit =
 @Composable
 private fun TorSettingsPanel(onOpenCountries: () -> Unit) {
     val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var moatBusy by remember { mutableStateOf(false) }
+    var moatNote by remember { mutableStateOf("") }
     val store = remember(context) { TorEngineStore.get(context) }
     val daemon = remember(context) { TorDaemon(context) }
     val settings by store.settings.collectAsStateWithLifecycle()
@@ -285,6 +290,46 @@ private fun TorSettingsPanel(onOpenCountries: () -> Unit) {
                             "پل‌ها برای هر شبکه امتیاز می‌گیرند (موفقیت، خطا، تأخیر، سرعت)؛ پل‌های خراب ۳۰ دقیقه کنار می‌روند.",
                         ) + if (refreshedCount > 0) homeText(" · $refreshedCount refreshed", " · $refreshedCount پل تازه") else "",
                     )
+                    // One-tap Moat fetch (direct HTTPS, works before the first Tor bootstrap).
+                    OutlinedButton(
+                        onClick = {
+                            if (moatBusy) return@OutlinedButton
+                            moatBusy = true
+                            moatNote = ""
+                            scope.launch {
+                                val fresh = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    runCatching { com.uacspoofer.mobile.engine.tor.TorBridgeRefresh.fetchFreshDirect() }
+                                }
+                                moatBusy = false
+                                fresh.fold(
+                                    onSuccess = { lines ->
+                                        if (lines.isEmpty()) {
+                                            moatNote = homeText("Moat returned no bridges", "پلی از Moat برنگشت؛ بعداً دوباره امتحان کنید")
+                                        } else {
+                                            val merged = (lines + parsedBridges.map { it.raw }).distinctBy { it.lowercase() }
+                                            store.save(settings.copy(bridgeLines = merged.joinToString("\n")))
+                                            moatNote = homeText("${lines.size} fresh bridge(s) added", "${lines.size} پل تازه اضافه شد")
+                                        }
+                                    },
+                                    onFailure = {
+                                        moatNote = homeText(
+                                            "Moat unreachable; connect with another engine first and retry",
+                                            "دسترسی به Moat نشد؛ اول با یک موتور دیگر وصل شوید و دوباره امتحان کنید",
+                                        )
+                                    },
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !moatBusy,
+                    ) {
+                        Text(
+                            if (moatBusy) homeText("Fetching fresh bridges…", "در حال گرفتن پل تازه…")
+                            else homeText("Get fresh bridges from Tor (Moat)", "گرفتن پل تازه از Tor (Moat)"),
+                            fontSize = 13.sp,
+                        )
+                    }
+                    if (moatNote.isNotBlank()) PowHint(moatNote)
                 }
                 PowRowDivider()
                 PowSwitchRow(

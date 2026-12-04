@@ -2,9 +2,12 @@ package com.uacspoofer.mobile.update
 
 import android.app.DownloadManager
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.Settings
+import androidx.core.content.FileProvider
 import com.uacspoofer.mobile.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -95,10 +98,11 @@ internal class AppUpdateManager(context: Context) {
         }
     }
 
+    /** Downloads the release APK and opens the Android installer; returns the UI message key. */
     suspend fun downloadAndInstall(
         release: AppRelease,
         onProgress: (Int?) -> Unit,
-    ) {
+    ): String {
         require(Uri.parse(release.apkUrl).scheme.equals("https", ignoreCase = true)) {
             "The release APK does not use HTTPS"
         }
@@ -122,7 +126,15 @@ internal class AppUpdateManager(context: Context) {
         while (true) {
             val snapshot = queryDownload(downloadManager, downloadId)
             when (snapshot.status) {
-                DownloadManager.STATUS_SUCCESSFUL -> return
+                DownloadManager.STATUS_SUCCESSFUL -> {
+                    val file = java.io.File(
+                        appContext.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS),
+                        fileName,
+                    )
+                    check(file.isFile && file.length() > 0L) { "Downloaded file is no longer available" }
+                    preferences.edit().putString(KEY_PENDING_APK, file.absolutePath).apply()
+                    return withContext(Dispatchers.Main.immediate) { launchInstaller() }
+                }
                 DownloadManager.STATUS_FAILED -> error("Download failed (code ${snapshot.reason})")
                 DownloadManager.STATUS_PENDING,
                 DownloadManager.STATUS_PAUSED,
@@ -136,6 +148,37 @@ internal class AppUpdateManager(context: Context) {
             }
             delay(DOWNLOAD_POLL_MS)
         }
+    }
+
+    /**
+     * Opens the package installer on the APK downloaded last. On Android 8+ the user must
+     * allow installs from SABI PING first; that settings page is opened instead, the APK is
+     * kept, and the caller may run this again when the user returns.
+     */
+    fun launchInstaller(): String {
+        val path = preferences.getString(KEY_PENDING_APK, null).orEmpty()
+        val file = java.io.File(path)
+        check(path.isNotBlank() && file.isFile && file.length() > 0L) { "Downloaded file is no longer available" }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !appContext.packageManager.canRequestPackageInstalls()) {
+            val ask = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:" + appContext.packageName),
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { appContext.startActivity(ask) }.getOrElse { error(INSTALLER_UNAVAILABLE) }
+            return INSTALL_NEEDS_PERMISSION
+        }
+        val uri = FileProvider.getUriForFile(appContext, appContext.packageName + ".updates", file)
+        val install = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, APK_MIME_TYPE)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { appContext.startActivity(install) }.getOrElse { error(INSTALLER_UNAVAILABLE) }
+        return INSTALL_LAUNCHED
+    }
+
+    /** True when a downloaded APK for [release] is still on disk (install can be retried). */
+    fun hasPendingApk(): Boolean {
+        val path = preferences.getString(KEY_PENDING_APK, null).orEmpty()
+        return path.isNotBlank() && java.io.File(path).isFile
     }
 
     /** The release APK that matches this device's ABIs (arm64-v8a preferred, else armeabi-v7a). */
@@ -166,7 +209,7 @@ internal class AppUpdateManager(context: Context) {
         private const val PREFERENCES_NAME = "app_update_state"
         private const val NETWORK_TIMEOUT_MS = 12_000
         private const val DOWNLOAD_POLL_MS = 450L
-
+        private const val KEY_PENDING_APK = "pending_apk_path"
     }
 }
 
@@ -195,6 +238,9 @@ internal class ReleaseNotUsable(message: String) : IllegalStateException(message
 internal class UpdateCheckException(message: String) : IllegalStateException(message)
 
 internal const val UPDATE_UNREACHABLE = "Update server unreachable"
+internal const val INSTALL_LAUNCHED = "Android installer opened. Confirm the update to finish."
+internal const val INSTALL_NEEDS_PERMISSION = "Allow installs from this app; the installer will open when you return."
+internal const val INSTALLER_UNAVAILABLE = "Android installer is unavailable"
 
 /** Null for a draft or prerelease: those are never offered. */
 internal fun parseReleaseJson(jsonText: String, installedVariant: String): AppRelease? {

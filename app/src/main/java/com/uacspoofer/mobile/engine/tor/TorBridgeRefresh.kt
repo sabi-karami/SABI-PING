@@ -98,5 +98,28 @@ internal object TorBridgeRefresh {
         }
     }
 
+    /**
+     * One-tap fetch for the settings page: asks Moat for fresh WebTunnel bridges over a
+     * direct HTTPS connection (no Tor needed), so bridges can be fetched before the first
+     * successful bootstrap. Returns the parsed webtunnel lines.
+     */
+    fun fetchFreshDirect(timeoutMs: Int = 20_000): List<String> {
+        val connection = (java.net.URL(MOAT_SETTINGS).openConnection() as javax.net.ssl.HttpsURLConnection).apply {
+            connectTimeout = timeoutMs
+            readTimeout = timeoutMs
+            requestMethod = "POST"
+            doOutput = true
+            setRequestProperty("Content-Type", "application/vnd.api+json")
+            setRequestProperty("User-Agent", "Mozilla/5.0")
+        }
+        try {
+            connection.outputStream.use { it.write("""{"country":"ir","transports":["webtunnel"]}""".toByteArray(Charsets.UTF_8)) }
+            check(connection.responseCode == 200) { "HTTP ${connection.responseCode}" }
+            return extract(connection.inputStream.bufferedReader().use { it.readText() })
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     private const val MAX_KEPT = 60
 }
