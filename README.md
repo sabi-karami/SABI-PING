@@ -42,7 +42,7 @@
 | ☁️ **Cloudflare WARP** | وارپ معمولی و «وارپ داخل وارپ» (دو تونل تو در تو) |
 | 🛡️ **Psiphon** | سایفون و سایفون + وارپ، پایدار در سخت‌ترین شبکه‌ها |
 | 🌍 **Geph** | رایگان و ناشناس، بدون ایمیل و رمز، با انتخاب کشور خروجی |
-| 🧅 **Tor + پل‌ها** | شبکهٔ تور با پل WebTunnel؛ افزودن پل دستی (در ویندوز obfs4 هم)، دریافت پل تازه از Moat با یک لمس و انتخاب کشور خروجی |
+| 🧅 **Tor + پل‌ها** | شبکهٔ تور با پل‌های WebTunnel، **obfs4**، **Snowflake** و meek در اندروید و ویندوز؛ پل‌های داخلی Tor با یک لمس، پل دستی، پل تازه از Moat و ربات تلگرام @GetBridgesBot، و انتخاب کشور خروجی |
 | 🔐 **WireGuard** | کانفیگ شخصی، Proton VPN یا Windscribe |
 | 🎮 **Game DNS** | فقط DNS از تونل عبور می‌کند؛ کمترین پینگ برای بازی |
 | 🛣️ **Direct** | مسیر مستقیم با روش‌های ضدفیلتر |
@@ -136,7 +136,7 @@
 | ☁️ **Cloudflare WARP** | WARP and WARP-in-WARP (a second tunnel inside the first) |
 | 🛡️ **Psiphon** | Psiphon and Psiphon + WARP, steady on the toughest networks |
 | 🌍 **Geph** | Free and anonymous, no e-mail or password, exit-country picker |
-| 🧅 **Tor + bridges** | Tor with WebTunnel bridges, your own pasted bridges (obfs4 too on Windows), one-tap fresh bridges from Moat, and exit-country selection |
+| 🧅 **Tor + bridges** | Tor with WebTunnel, **obfs4**, **Snowflake** and meek bridges on Android and Windows; one-tap built-in bridges, pasted bridges, fresh bridges from Moat or @GetBridgesBot, and exit-country selection |
 | 🔐 **WireGuard** | Your own config, Proton VPN or Windscribe |
 | 🎮 **Game DNS** | Only DNS goes through the tunnel, for the lowest game ping |
 | 🛣️ **Direct** | A direct route with anti-filter techniques |

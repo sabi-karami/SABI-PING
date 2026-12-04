@@ -119,6 +119,8 @@ internal class AppUpdateManager(context: Context) {
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
             .setDestinationInExternalFilesDir(appContext, Environment.DIRECTORY_DOWNLOADS, fileName)
 
+        // Drop APKs left by earlier updates so the private Download folder does not grow.
+        cleanupDownloads()
         val downloadId = downloadManager.enqueue(request)
         withContext(Dispatchers.Main.immediate) { onProgress(0) }
 
@@ -173,6 +175,19 @@ internal class AppUpdateManager(context: Context) {
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { appContext.startActivity(install) }.getOrElse { error(INSTALLER_UNAVAILABLE) }
         return INSTALL_LAUNCHED
+    }
+
+    /** Android 8+: true once the user allowed installs from SABI PING (always true below 8). */
+    fun canInstallNow(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.O || appContext.packageManager.canRequestPackageInstalls()
+
+    /** Deletes downloaded update APKs, keeping [keepPath] (the one waiting to be installed). */
+    fun cleanupDownloads(keepPath: String? = null) {
+        val dir = appContext.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: return
+        dir.listFiles { f -> f.isFile && f.name.startsWith("SABI-PING-") && f.name.endsWith(".apk") }
+            ?.filter { it.absolutePath != keepPath }
+            ?.forEach { runCatching { it.delete() } }
+        if (keepPath == null) preferences.edit().remove(KEY_PENDING_APK).apply()
     }
 
     /** True when a downloaded APK for [release] is still on disk (install can be retried). */

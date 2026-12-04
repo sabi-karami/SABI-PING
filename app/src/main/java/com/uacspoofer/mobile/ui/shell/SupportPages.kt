@@ -91,7 +91,11 @@ internal object UpdateUi {
             state = UpdateUiState.Checking
             state = try {
                 when (val r = manager.checkForUpdate()) {
-                    UpdateCheckResult.Current -> UpdateUiState.UpToDate
+                    UpdateCheckResult.Current -> {
+                        // Already on the newest version: the downloaded update APK is no longer needed.
+                        runCatching { manager.cleanupDownloads() }
+                        UpdateUiState.UpToDate
+                    }
                     is UpdateCheckResult.Available -> {
                         if (showDialog) dialogVisible = true
                         UpdateUiState.Available(r.release)
@@ -101,6 +105,22 @@ internal object UpdateUi {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 UpdateUiState.Error(e.message ?: "Could not check GitHub Releases")
             }
+        }
+    }
+
+    /**
+     * Back from Android's "allow installs from this app" page: open the installer by itself
+     * instead of asking the user to tap Install again.
+     */
+    fun resumeInstall(context: Context) {
+        val ready = state as? UpdateUiState.Ready ?: return
+        if (ready.message != com.uacspoofer.mobile.update.INSTALL_NEEDS_PERMISSION) return
+        val manager = AppUpdateManager(context.applicationContext)
+        if (!manager.hasPendingApk() || !manager.canInstallNow()) return
+        state = try {
+            UpdateUiState.Ready(ready.release, manager.launchInstaller())
+        } catch (e: Throwable) {
+            UpdateUiState.Error(e.message ?: "Android installer is unavailable", ready.release)
         }
     }
 

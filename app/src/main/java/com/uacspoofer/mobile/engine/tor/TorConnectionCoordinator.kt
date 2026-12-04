@@ -46,6 +46,8 @@ class TorConnectionCoordinator(
     @Volatile private var lastSlowSwapAt = 0L
     @Volatile private var connectedAt = 0L
     @Volatile private var sessionSocksPort = 0
+    /** obfs4 / Snowflake lines this session bootstrapped with (empty = WebTunnel session). */
+    @Volatile private var sessionClassic: List<String> = emptyList()
 
     fun publicSocksPort(): Int = sessionSocksPort
 
@@ -82,12 +84,15 @@ class TorConnectionCoordinator(
         lastTunBytes = -1L
         TorLiveFlow.start(TorFlowStageId.POOL)
         val bridges = orderedBridges(torSettings, networkKey, publish = true)
-        if (bridges.isEmpty()) {
-            error("No WebTunnel bridges available. Paste webtunnel lines in Connection engine.")
+        val lyrebirdReady = TorNativeRuntime.lyrebird(appContext) != null
+        val pastedClassic = if (lyrebirdReady) ClassicBridges.parseAll(torSettings.bridgeLines) else emptyList()
+        if (bridges.isEmpty() && pastedClassic.isEmpty()) {
+            error("No Tor bridges available. Paste webtunnel / obfs4 / snowflake lines in Tor settings.")
         }
+        sessionClassic = emptyList()
         val startedAt = System.currentTimeMillis()
         val winner = try {
-            bootstrap(torSettings, bridges, networkKey)
+            bootstrapAll(torSettings, bridges, networkKey, pastedClassic, lyrebirdReady)
         } catch (error: Throwable) {
             TorLiveFlow.failRunning(error.message.orEmpty())
             TorLiveFlow.finish("")
@@ -181,10 +186,11 @@ class TorConnectionCoordinator(
                 warm = !daemon.lastStartWasCold,
             ),
         )
+        val transportLabel = if (sessionClassic.isNotEmpty()) ClassicBridges.transportOf(sessionClassic.first()) else "WebTunnel"
         val readyDetail = if (settings.connectionMode == CONNECTION_MODE_PROXY) {
-            "Tor / WebTunnel ready · Proxy SOCKS 127.0.0.1:${torSettings.socksPort}"
+            "Tor / $transportLabel ready · Proxy SOCKS 127.0.0.1:${torSettings.socksPort}"
         } else {
-            "Tor / WebTunnel ready · Tunnel VPN through Tor"
+            "Tor / $transportLabel ready · Tunnel VPN through Tor"
         }
         TorStatusStore.update(TorPhase.CONNECTED, 100, readyDetail)
         AppLogRepository.info(
@@ -406,6 +412,16 @@ class TorConnectionCoordinator(
     }
 
     private suspend fun restartDaemon(settings: TorEngineSettings) {
+        val classic = sessionClassic
+        if (classic.isNotEmpty()) {
+            daemon.start(
+                settings.copy(stageTimeouts = false),
+                emptyList(),
+                TorDaemon.CLASSIC_BOOTSTRAP_TIMEOUT_MS,
+                classicBridges = classic,
+            )
+            return
+        }
         val bridges = lastBridges.ifEmpty {
             orderedBridges(settings, currentNetworkKey())
         }
@@ -425,6 +441,7 @@ class TorConnectionCoordinator(
         stopFragmentProxy()
         connectedAt = 0L
         sessionSocksPort = 0
+        sessionClassic = emptyList()
         watchdogFailures = 0
         if (TorLiveFlow.snapshot.value.stage(TorFlowStageId.WATCHDOG).state == TorFlowState.RUNNING) {
             TorLiveFlow.done(TorFlowStageId.WATCHDOG, "stopped (disconnected)")
@@ -458,6 +475,68 @@ class TorConnectionCoordinator(
             .onSuccess { fragmentProxy = proxy }
             .onFailure { AppLogRepository.warning(LogSource.TOR, "Fragment proxy failed to start", it) }
             .getOrDefault(0)
+    }
+
+    /**
+     * Pasted obfs4 / Snowflake / meek bridges first (they are the user's explicit choice),
+     * then the WebTunnel pool, and Tor Browser's built-in Snowflake as the last resort.
+     * Returns the WebTunnel bridge in use, or null for an obfs4 / Snowflake session.
+     */
+    private suspend fun bootstrapAll(
+        torSettings: TorEngineSettings,
+        bridges: List<WebTunnelBridge>,
+        networkKey: String,
+        pastedClassic: List<String>,
+        lyrebirdReady: Boolean,
+    ): WebTunnelBridge? {
+        var classicError: Throwable? = null
+        if (pastedClassic.isNotEmpty()) {
+            classicError = tryClassic(torSettings, pastedClassic, "pasted")
+            if (classicError == null) return null
+        }
+        if (bridges.isEmpty()) {
+            throw IllegalStateException(
+                "None of the pasted obfs4 / Snowflake bridges bootstrapped: ${classicError?.message.orEmpty()}",
+                classicError,
+            )
+        }
+        try {
+            return bootstrap(torSettings, bridges, networkKey)
+        } catch (error: Throwable) {
+            if (error is CancellationException && error !is TimeoutCancellationException) throw error
+            val fallback = ClassicBridges.SNOWFLAKE_DEFAULTS.filterNot { line -> pastedClassic.any { it.equals(line, ignoreCase = true) } }
+            if (!lyrebirdReady || fallback.isEmpty()) throw error
+            AppLogRepository.warning(LogSource.TOR, "WebTunnel pool failed (${error.message.orEmpty()}); trying built-in Snowflake")
+            TorLiveFlow.branch("WebTunnel", error.message.orEmpty(), "built-in Snowflake")
+            if (tryClassic(torSettings, fallback, "built-in Snowflake") == null) return null
+            throw error
+        }
+    }
+
+    /** One obfs4 / Snowflake bootstrap; null on success, else the error (Tor is stopped). */
+    private suspend fun tryClassic(torSettings: TorEngineSettings, lines: List<String>, label: String): Throwable? {
+        val summary = ClassicBridges.summary(lines)
+        TorStatusStore.update(TorPhase.BRIDGING, 0, "Tor bridges ($label): $summary")
+        AppLogRepository.info(LogSource.TOR, "Starting Tor with $label bridges: $summary")
+        return try {
+            daemon.start(
+                torSettings.copy(stageTimeouts = false),
+                emptyList(),
+                TorDaemon.CLASSIC_BOOTSTRAP_TIMEOUT_MS,
+                fragmentProxyPort = 0,
+                keepOnFailure = false,
+                classicBridges = lines,
+            )
+            sessionClassic = lines
+            lastBridges = emptyList()
+            AppLogRepository.info(LogSource.TOR, "Tor bootstrapped over $label bridges ($summary)")
+            null
+        } catch (error: Throwable) {
+            if (error is CancellationException && error !is TimeoutCancellationException) throw error
+            AppLogRepository.warning(LogSource.TOR, "$label bridges failed ($summary): ${error.message.orEmpty()}")
+            runCatching { daemon.stop() }
+            error
+        }
     }
 
     private suspend fun bootstrap(

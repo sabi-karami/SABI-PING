@@ -9,7 +9,7 @@ export const CONTACTS = [
   { k: "واتس‌اپ", copy: "sahebkarami", icon: "forum" },
 ];
 export const REPO = "https://github.com/sabi-karami/SABI-PING";
-export const SITE = "https://sabi-ping.saheb-karami.workers.dev";
+export const SITE = "https://sabiping.sahebkarami.ir";
 export const TELEGRAM = "https://t.me/sahebkarami";
 export const TELEGRAM_ID = "@sahebkarami";
 export const WHATSAPP_ID = "sahebkarami";

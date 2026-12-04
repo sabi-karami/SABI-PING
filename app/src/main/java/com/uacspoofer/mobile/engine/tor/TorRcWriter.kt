@@ -14,6 +14,8 @@ internal object TorRcWriter {
         geoIp6File: File? = null,
         fragmentProxyPort: Int = 0,
         hashedControlPassword: String = "",
+        classicBridges: List<String> = emptyList(),
+        lyrebirdPlugin: File? = null,
     ): String {
         val validated = settings.validated()
         val execTokens = pluginExecTokens
@@ -63,10 +65,7 @@ internal object TorRcWriter {
                 )
             }
             exitLines(validated).forEach(::appendLine)
-            if (bridges.isNotEmpty()) {
-                val plugin = webtunnelPlugin
-                    ?: error("WebTunnel plugin is required for configured bridges")
-                val tokens = execTokens.ifEmpty { listOf(plugin.absolutePath) }
+            if (bridges.isNotEmpty() || classicBridges.isNotEmpty()) {
                 appendLine("UseBridges 1")
                 appendLine("UpdateBridgesFromAuthority 0")
                 appendLine("AssumeReachable 1")
@@ -76,6 +75,11 @@ internal object TorRcWriter {
                     appendLine("NumPrimaryGuards 2")
                     appendLine("ConfluxClientUX throughput")
                 }
+            }
+            if (bridges.isNotEmpty()) {
+                val plugin = webtunnelPlugin
+                    ?: error("WebTunnel plugin is required for configured bridges")
+                val tokens = execTokens.ifEmpty { listOf(plugin.absolutePath) }
                 if (fragmentProxyPort > 0) {
                     // Reaches the PT as TOR_PT_PROXY; only the WebTunnel HTTPS hop goes through it.
                     appendLine("Socks5Proxy 127.0.0.1:$fragmentProxyPort")
@@ -84,6 +88,11 @@ internal object TorRcWriter {
                 bridges.forEach { bridge ->
                     appendLine(bridge.torrcLine())
                 }
+            }
+            if (classicBridges.isNotEmpty()) {
+                val lyrebird = lyrebirdPlugin
+                    ?: error("lyrebird is required for obfs4 / Snowflake / meek bridges")
+                ClassicBridges.torrcLines(classicBridges, lyrebird.absolutePath).forEach(::appendLine)
             }
         }
     }

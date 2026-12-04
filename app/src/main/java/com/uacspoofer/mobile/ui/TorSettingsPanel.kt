@@ -109,11 +109,16 @@ private fun TorSettingsPanel(onOpenCountries: () -> Unit) {
     val connection by ConnectionStateStore.state.collectAsStateWithLifecycle()
     val accent = UacColors.DisconnectedBlue
     val parsedBridges = remember(settings.bridgeLines) { WebTunnelBridgeParser.parseAll(settings.bridgeLines) }
-    val ignoredBridgeLines = remember(settings.bridgeLines) {
-        settings.bridgeLines.lineSequence()
+    // obfs4 / Snowflake / meek run through lyrebird; the x86 slices of the universal APK lack it.
+    val lyrebirdReady = remember(context) { com.uacspoofer.mobile.engine.tor.TorNativeRuntime.lyrebird(context) != null }
+    val parsedClassic = remember(settings.bridgeLines, lyrebirdReady) {
+        if (lyrebirdReady) com.uacspoofer.mobile.engine.tor.ClassicBridges.parseAll(settings.bridgeLines) else emptyList()
+    }
+    val ignoredBridgeLines = remember(settings.bridgeLines, parsedClassic) {
+        (settings.bridgeLines.lineSequence()
             .map { it.trim() }
             .filter { it.isNotEmpty() && !it.startsWith("#") }
-            .count() - parsedBridges.size
+            .count() - parsedBridges.size - parsedClassic.size).coerceAtLeast(0)
     }
     val torBinaryReady = remember { daemon.locateTorBinary() != null }
     val pluginReady = remember { daemon.locateWebTunnelPlugin() != null }
@@ -187,12 +192,14 @@ private fun TorSettingsPanel(onOpenCountries: () -> Unit) {
 
     val bridgeSummary = buildString {
         append(
-            if (parsedBridges.isEmpty()) {
+            if (parsedBridges.isEmpty() && parsedClassic.isEmpty()) {
                 homeText("No pasted bridges", "پل دستی ندارید")
             } else {
-                homeText("${parsedBridges.size} pasted", "${parsedBridges.size} پل دستی")
+                val n = parsedBridges.size + parsedClassic.size
+                homeText("$n pasted", "$n پل دستی")
             },
         )
+        if (parsedClassic.isNotEmpty()) append(" (" + com.uacspoofer.mobile.engine.tor.ClassicBridges.summary(parsedClassic) + ")")
         if (ignoredBridgeLines > 0) append(homeText(" · $ignoredBridgeLines ignored", " · $ignoredBridgeLines خط نامعتبر"))
         append(homeText(" · built-in list on", " · فهرست داخلی فعال"))
     }
@@ -269,14 +276,24 @@ private fun TorSettingsPanel(onOpenCountries: () -> Unit) {
                 summaryColor = if (ignoredBridgeLines > 0) UacColors.ErrorRed else UacColors.TextSecondary,
             ) {
                 Column(modifier = Modifier.padding(PowPad), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PowHint(homeText("Your lines go first; built-in list is always kept", "خطوط شما اول امتحان می‌شوند؛ فهرست داخلی همیشه هست"))
+                    PowHint(
+                        if (lyrebirdReady) {
+                            homeText(
+                                "Paste WebTunnel, obfs4, Snowflake or meek lines (from Telegram @GetBridgesBot, bridges.torproject.org or a friend). Your lines go first; the built-in list is always kept.",
+                                "خطوط پل WebTunnel، obfs4، Snowflake یا meek را بچسبانید (از ربات تلگرام @GetBridgesBot، سایت bridges.torproject.org یا یک دوست). خطوط شما اول امتحان می‌شوند و فهرست داخلی همیشه هست.",
+                            )
+                        } else {
+                            homeText("Your lines go first; built-in list is always kept", "خطوط شما اول امتحان می‌شوند؛ فهرست داخلی همیشه هست")
+                        },
+                    )
                     OutlinedTextField(
                         value = settings.bridgeLines,
                         onValueChange = { store.save(settings.copy(bridgeLines = it)) },
                         modifier = Modifier.fillMaxWidth().height(148.dp),
                         placeholder = {
                             Text(
-                                "webtunnel 192.0.2.10:443 FINGERPRINT url=https://example.com/path",
+                                if (lyrebirdReady) "webtunnel 192.0.2.10:443 FINGERPRINT url=https://example.com/path\nobfs4 1.2.3.4:443 FINGERPRINT cert=… iat-mode=0"
+                                else "webtunnel 192.0.2.10:443 FINGERPRINT url=https://example.com/path",
                                 color = UacColors.TextSecondary.copy(alpha = 0.7f),
                                 fontSize = 12.sp,
                             )
@@ -305,7 +322,7 @@ private fun TorSettingsPanel(onOpenCountries: () -> Unit) {
                             moatNote = ""
                             scope.launch {
                                 val fresh = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                    runCatching { com.uacspoofer.mobile.engine.tor.TorBridgeRefresh.fetchFreshDirect() }
+                                    runCatching { com.uacspoofer.mobile.engine.tor.TorBridgeRefresh.fetchFreshDirect(withObfs4 = lyrebirdReady) }
                                 }
                                 moatBusy = false
                                 fresh.fold(
@@ -313,7 +330,8 @@ private fun TorSettingsPanel(onOpenCountries: () -> Unit) {
                                         if (lines.isEmpty()) {
                                             moatNote = moatEmptyMsg
                                         } else {
-                                            val merged = (lines + parsedBridges.map { it.raw }).distinctBy { it.lowercase() }
+                                            val existing = settings.bridgeLines.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+                                            val merged = (lines + existing).distinctBy { it.lowercase() }
                                             store.save(settings.copy(bridgeLines = merged.joinToString("\n")))
                                             moatNote = moatAddedFmt.replace("%d", lines.size.toString())
                                         }
@@ -330,6 +348,33 @@ private fun TorSettingsPanel(onOpenCountries: () -> Unit) {
                             else homeText("Get fresh bridges from Tor (Moat)", "گرفتن پل تازه از Tor (Moat)"),
                             fontSize = 13.sp,
                         )
+                    }
+                    if (lyrebirdReady) {
+                        val builtInAddedFmt = homeText("%d built-in obfs4 / Snowflake bridge(s) added", "%d پل داخلی obfs4 و Snowflake اضافه شد")
+                        val builtInHaveMsg = homeText("Built-in bridges are already in the list", "پل‌های داخلی از قبل در فهرست هستند")
+                        OutlinedButton(
+                            onClick = {
+                                val existing = settings.bridgeLines.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+                                val builtIn = com.uacspoofer.mobile.engine.tor.ClassicBridges.OBFS4_DEFAULTS +
+                                    com.uacspoofer.mobile.engine.tor.ClassicBridges.SNOWFLAKE_DEFAULTS
+                                val fresh = builtIn.filterNot { line -> existing.any { it.equals(line, ignoreCase = true) } }
+                                if (fresh.isEmpty()) {
+                                    moatNote = builtInHaveMsg
+                                } else {
+                                    store.save(settings.copy(bridgeLines = (existing + fresh).joinToString("\n")))
+                                    moatNote = builtInAddedFmt.replace("%d", fresh.size.toString())
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(homeText("Add Tor's built-in obfs4 + Snowflake bridges", "افزودن پل‌های داخلی Tor (obfs4 و Snowflake)"), fontSize = 13.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://t.me/GetBridgesBot")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(homeText("Get private bridges from Telegram (@GetBridgesBot)", "گرفتن پل اختصاصی از تلگرام (@GetBridgesBot)"), fontSize = 13.sp)
+                        }
                     }
                     if (moatNote.isNotBlank()) PowHint(moatNote)
                 }

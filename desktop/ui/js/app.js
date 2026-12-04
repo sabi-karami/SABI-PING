@@ -11,7 +11,7 @@ import profile from "./pages/profile.js";
 import serversPage from "./pages/servers.js";
 import personalize from "./pages/personalize.js";
 import settings, { domainsPage } from "./pages/settings.js";
-import { bypassPage, sharePage, logsPage, supportPage, licensesPage, reportPage, batteryPage } from "./pages/tools.js";
+import { bypassPage, sharePage, logsPage, supportPage, licensesPage, reportPage, batteryPage, startupUpdateCheck } from "./pages/tools.js";
 import { fluxPage, cleanipPage, gamednsPage, routetestPage, sniPage } from "./pages/net.js";
 
 const TABS = [
@@ -86,3 +86,4 @@ document.addEventListener("mouseup", (e) => { if (e.button === 3) back(); });
 applyLook();
 showTab((() => { try { return sessionStorage.getItem("sp2.tab"); } catch { return null; } })() || "vpn");
 bootConn().catch((e) => console.warn(e));
+setTimeout(() => startupUpdateCheck(), 8000);

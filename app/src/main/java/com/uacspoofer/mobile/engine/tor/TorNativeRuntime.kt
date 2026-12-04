@@ -25,6 +25,14 @@ internal object TorNativeRuntime {
         )
     }
 
+    /**
+     * liblyrebird.so (obfs4 / Snowflake / meek), or null when this APK or ABI does not ship it
+     * (the x86 slices of the universal APK). Callers then keep to WebTunnel only.
+     */
+    fun lyrebird(context: Context): File? = runCatching {
+        resolve(context, "liblyrebird.so", File(File(context.filesDir, "tor/bin").apply { mkdirs() }, "lyrebird"))
+    }.getOrNull()?.takeIf { it.isFile && it.length() > 0L }
+
     private fun resolve(context: Context, nativeName: String, fallback: File): File {
         val native = File(context.applicationInfo.nativeLibraryDir, nativeName)
         if (native.isFile && native.length() > 0L && !native.absolutePath.any { it.isWhitespace() }) {

@@ -51,6 +51,28 @@ jobs:
           export ANDROID_NDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/ndk/26.3.11579264"
           build_one arm64-v8a arm64 "" aarch64-linux-android24-clang
           build_one armeabi-v7a arm 7 armv7a-linux-androideabi24-clang
+      # Tor pluggable transports for Android: lyrebird (obfs4, meek_lite, snowflake, webtunnel; BSD-2)
+      # from the Tor Project's public source, pinned to tag 0.10.1 = commit 0332f937b7406783ce894a9e2d300333a82b4790.
+      # Placed as jniLibs/<abi>/liblyrebird.so and exec'd by tor as ClientTransportPlugin.
+      - name: Build lyrebird (Tor obfs4/snowflake/meek) for arm64-v8a and armeabi-v7a
+        run: |
+          src="$RUNNER_TEMP/lyrebird"
+          git clone --depth 1 --branch 0.10.1 https://gitlab.torproject.org/tpo/anti-censorship/pluggable-transports/lyrebird.git "$src" \
+            || git clone --depth 1 --branch lyrebird-0.10.1 https://gitlab.torproject.org/tpo/anti-censorship/pluggable-transports/lyrebird.git "$src"
+          cd "$src"
+          test "$(git rev-parse HEAD)" = 0332f937b7406783ce894a9e2d300333a82b4790
+          export GOTOOLCHAIN=auto
+          export ANDROID_NDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/ndk/26.3.11579264"
+          bin="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          build_ly() { # <abi> <goarch> <goarm> <ndk clang>
+            out="$GITHUB_WORKSPACE/app/src/main/jniLibs/$1/liblyrebird.so"
+            mkdir -p "$(dirname "$out")"
+            GOOS=android GOARCH="$2" GOARM="$3" CGO_ENABLED=1 CC="$bin/$4" go build -trimpath -buildvcs=false \
+              -ldflags "-s -w -buildid=" -o "$out" ./cmd/lyrebird
+            ls -l "$out"; sha256sum "$out"
+          }
+          build_ly arm64-v8a arm64 "" aarch64-linux-android24-clang
+          build_ly armeabi-v7a arm 7 armv7a-linux-androideabi24-clang
       # Geph engine: geph5-client built from Geph's public source (MPL-2.0), pinned to the tag
       # geph5-client-v0.5.5 = commit cf2d90fbbd933b145c6fe1e426b4c908cdb9ca35, for the two APK ABIs.
       # Placed as jniLibs/<abi>/libgeph.so and exec'd from nativeLibraryDir like libfoxybox.so.
@@ -109,6 +131,9 @@ jobs:
             test -f "app/build/outputs/apk/release/SABI-PING-$v-$abi.apk" || { echo "missing SABI-PING-$v-$abi.apk"; ls app/build/outputs/apk/release; exit 1; }
           done
           ls -l app/build/outputs/apk/release
+          for abi in armeabi-v7a arm64-v8a; do
+            unzip -l "app/build/outputs/apk/release/SABI-PING-$v-$abi.apk" | grep -q "lib/$abi/liblyrebird.so" || { echo "liblyrebird.so missing in $abi APK"; exit 1; }
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: SABI-PING-apk
@@ -163,7 +188,7 @@ jobs:
       - name: Render shell screenshots
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest --tests 'com.uacspoofer.mobile.shot.ShellShots' --no-daemon --stacktrace
+          ./gradlew :app:testDebugUnitTest --tests 'com.uacspoofer.mobile.shot.ShellShots' --tests 'com.uacspoofer.mobile.engine.tor.ClassicBridgesTest' --no-daemon --stacktrace
       - uses: actions/upload-artifact@v4
         if: always()
         with:

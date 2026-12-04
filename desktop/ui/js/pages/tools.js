@@ -1,7 +1,7 @@
 // SABI PING Desktop — sub-pages of «پروفایل»: bypass apps, share, live log, support/update, report, battery, licenses.
 // © 2026 Saheb Karami — AGPL-3.0-or-later
 import { h, icon, fa, invoke, hasBackend, toast, confirmBox, copyText, openUrl, esc, VERSION, http, fetchText } from "../core.js";
-import { REPO, TELEGRAM, TELEGRAM_ID, engineName } from "../data.js";
+import { REPO, SITE, TELEGRAM, TELEGRAM_ID, engineName } from "../data.js";
 import { C, P, setP, onConn } from "../conn.js";
 import { servers, subs } from "../servers.js";
 import { look, setLook } from "../look.js";
@@ -117,6 +117,27 @@ const load = (k, d) => { try { return JSON.parse(localStorage.getItem("sp2." + k
 
 // ───── پشتیبانی و به‌روزرسانی (SupportPage) ─────
 const newer = (a, b) => { const x = String(a).replace(/^v/, "").split(".").map(Number), y = String(b).replace(/^v/, "").split(".").map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+/** Latest GitHub release: version + the setup.exe link (or the release page). */
+async function latestRelease() {
+  const r = await http("GET", "https://api.github.com/repos/sabi-karami/SABI-PING/releases/latest", { headers: [["Accept", "application/vnd.github+json"], ["User-Agent", "SabiPing"]], proxy: true, timeout: 15 });
+  const j = JSON.parse(r.body); const v = String(j.tag_name || "").replace(/^v/, "");
+  if (!v) throw new Error("no release");
+  const exe = (j.assets || []).find((a) => /setup.*\.exe$/i.test(a.name));
+  return { v, url: exe?.browser_download_url || j.html_url || REPO + "/releases/latest" };
+}
+/** Quiet check shortly after start (at most every 12 h); offers the new setup once per version. */
+export async function startupUpdateCheck() {
+  try {
+    const last = +(localStorage.getItem("upd.lastCheck") || 0);
+    if (Date.now() - last < 12 * 3600e3) return;
+    localStorage.setItem("upd.lastCheck", String(Date.now()));
+    const rel = await latestRelease();
+    if (!newer(rel.v, VERSION) || localStorage.getItem("upd.skipped") === rel.v) return;
+    const ok = await confirmBox(`نسخه‌ی ${rel.v} صابی پینگ آماده است`, `نسخه‌ی فعلی شما ${VERSION} است. فایل نصب جدید دانلود شود؟ بعد از دانلود، آن را اجرا کنید تا برنامه روی همین نسخه به‌روز شود (تنظیمات و حساب‌ها حفظ می‌شوند).`, "دانلود");
+    if (ok) openUrl(rel.url); else localStorage.setItem("upd.skipped", rel.v);
+  } catch (e) { console.warn("update check", e); }
+}
+
 export function supportPage() {
   const el = h("div", { class: "page" });
   el.append(header("پشتیبانی و به‌روزرسانی"), sub("نسخه‌ی برنامه، تلگرام سازنده و گزارش مشکل"));
@@ -138,11 +159,8 @@ export function supportPage() {
   async function check() {
     state = { k: "busy" }; paintUp();
     try {
-      const r = await http("GET", "https://api.github.com/repos/sabi-karami/SABI-PING/releases/latest", { headers: [["Accept", "application/vnd.github+json"], ["User-Agent", "SabiPing"]], proxy: true, timeout: 15 });
-      const j = JSON.parse(r.body); const v = String(j.tag_name || "").replace(/^v/, "");
-      if (!v) throw 0;
-      const exe = (j.assets || []).find((a) => /setup.*\.exe$/i.test(a.name));
-      state = newer(v, VERSION) ? { k: "new", v, url: exe?.browser_download_url || j.html_url } : { k: "latest" };
+      const rel = await latestRelease();
+      state = newer(rel.v, VERSION) ? { k: "new", v: rel.v, url: rel.url } : { k: "latest" };
     } catch { state = { k: "err" }; }
     paintUp();
   }
@@ -155,7 +173,7 @@ export function supportPage() {
   el.append(sec("درباره"), card(
     row({ icon: "code", t1: "کد منبع", t2: h("span", { class: "ltr" }, "github.com/sabi-karami/SABI-PING"), onClick: () => openUrl(REPO) }),
     row({ icon: "doc", t1: "مجوزها", t2: "AGPL-3.0 و کتابخانه‌های متن‌باز", onClick: () => router.go("licenses") }),
-    row({ icon: "globe", t1: "وب‌سایت صابی پینگ", t2: h("span", { class: "ltr" }, "sabi-ping.saheb-karami.workers.dev"), onClick: () => openUrl("https://sabi-ping.saheb-karami.workers.dev") })),
+    row({ icon: "globe", t1: "وب‌سایت صابی پینگ", t2: h("span", { class: "ltr" }, "sabiping.sahebkarami.ir"), onClick: () => openUrl(SITE) })),
     sec("داده‌ها"), note("نقشه: Natural Earth (مالکیت عمومی) · پرچم‌ها: flag-icons (MIT) · قلم: وزیرمتن (OFL)"));
   return el;
 }

@@ -18,6 +18,7 @@ internal object TorBridgeRefresh {
     const val INTERVAL_MS = 24 * 60 * 60_000L
     const val MOAT_SETTINGS = "https://bridges.torproject.org/moat/circumvention/settings"
     private const val TIMEOUT_MS = 45_000
+    private val OBFS4_STRING = Regex(""""(obfs4 (?:[^"\\]|\\.)+)"""")
     private val WEBTUNNEL_STRING = Regex(""""(webtunnel (?:[^"\\]|\\.)+)"""")
 
     fun due(lastAt: Long, now: Long): Boolean = now - lastAt >= INTERVAL_MS
@@ -103,7 +104,7 @@ internal object TorBridgeRefresh {
      * direct HTTPS connection (no Tor needed), so bridges can be fetched before the first
      * successful bootstrap. Returns the parsed webtunnel lines.
      */
-    fun fetchFreshDirect(timeoutMs: Int = 20_000): List<String> {
+    fun fetchFreshDirect(timeoutMs: Int = 20_000, withObfs4: Boolean = false): List<String> {
         val connection = (java.net.URL(MOAT_SETTINGS).openConnection() as javax.net.ssl.HttpsURLConnection).apply {
             connectTimeout = timeoutMs
             readTimeout = timeoutMs
@@ -113,9 +114,15 @@ internal object TorBridgeRefresh {
             setRequestProperty("User-Agent", "Mozilla/5.0")
         }
         try {
-            connection.outputStream.use { it.write("""{"country":"ir","transports":["webtunnel"]}""".toByteArray(Charsets.UTF_8)) }
+            val transports = if (withObfs4) """["webtunnel","obfs4"]""" else """["webtunnel"]"""
+            connection.outputStream.use { it.write("""{"country":"ir","transports":$transports}""".toByteArray(Charsets.UTF_8)) }
             check(connection.responseCode == 200) { "HTTP ${connection.responseCode}" }
-            return extract(connection.inputStream.bufferedReader().use { it.readText() })
+            val body = connection.inputStream.bufferedReader().use { it.readText() }
+            if (!withObfs4) return extract(body)
+            val obfs4 = OBFS4_STRING.findAll(body)
+                .mapNotNull { ClassicBridges.parseLine(it.groupValues[1].replace("\\/", "/")) }
+                .toList()
+            return (extract(body) + obfs4).distinct()
         } finally {
             connection.disconnect()
         }

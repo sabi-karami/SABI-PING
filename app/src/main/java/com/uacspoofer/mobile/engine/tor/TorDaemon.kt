@@ -112,10 +112,11 @@ class TorDaemon(context: Context) {
         timeoutMs: Long = if (bridges.isEmpty()) DIRECT_BOOTSTRAP_TIMEOUT_MS else BRIDGE_BOOTSTRAP_TIMEOUT_MS,
         fragmentProxyPort: Int = 0,
         keepOnFailure: Boolean = false,
+        classicBridges: List<String> = emptyList(),
     ) = withContext(Dispatchers.IO) {
         stop()
         lastSettings = settings.validated()
-        if (bridges.isNotEmpty()) {
+        if (bridges.isNotEmpty() || classicBridges.isNotEmpty()) {
             TorLiveFlow.start(TorFlowStageId.ARCH)
             try {
                 checkNativeBridgeAbi()
@@ -136,6 +137,12 @@ class TorDaemon(context: Context) {
         if (bridges.isNotEmpty()) {
             check(plugin != null && plugin.isFile && plugin.length() > 0L) {
                 "WebTunnel plugin is missing for ${Build.SUPPORTED_ABIS.joinToString()}"
+            }
+        }
+        val lyrebird = if (classicBridges.isNotEmpty()) TorNativeRuntime.lyrebird(appContext) else null
+        if (classicBridges.isNotEmpty()) {
+            check(lyrebird != null) {
+                "obfs4 / Snowflake plugin (lyrebird) is missing for ${Build.SUPPORTED_ABIS.joinToString()}"
             }
         }
         val dataDir = preparePrivateDir(File(appContext.filesDir, "tor/data"))
@@ -172,6 +179,8 @@ class TorDaemon(context: Context) {
                 geoIp6File = geoIp?.geoip6,
                 fragmentProxyPort = fragmentProxyPort,
                 hashedControlPassword = TorControlAuth.hash(password),
+                classicBridges = classicBridges,
+                lyrebirdPlugin = lyrebird,
             ),
         )
         TorControlClient.controlPassword = password
@@ -217,7 +226,7 @@ class TorDaemon(context: Context) {
             controlSocket = controlSocket,
             noticeLog = noticeLog,
             plugin = plugin,
-            bridges = bridges.size,
+            bridges = bridges.size + classicBridges.size,
         )
         if (!launchedJni) {
             TorControlClient.signalShutdown(lastControlPort, lastControlSocket)
@@ -225,7 +234,7 @@ class TorDaemon(context: Context) {
                 runCatching { leftover.join(1_000) }
                 torThread = null
             }
-            startExec(settings, rcFile, dataDir, cacheDir, plugin, bridges.size)
+            startExec(settings, rcFile, dataDir, cacheDir, plugin, bridges.size + classicBridges.size)
         }
         try {
             awaitBootstrap(
@@ -782,6 +791,8 @@ class TorDaemon(context: Context) {
         @Volatile private var jniTainted = false
         internal const val DIRECT_BOOTSTRAP_TIMEOUT_MS = 30_000L
         internal const val BRIDGE_BOOTSTRAP_TIMEOUT_MS = 90_000L
+        /** obfs4 / Snowflake: Snowflake's broker + WebRTC handshake is slower than WebTunnel. */
+        internal const val CLASSIC_BOOTSTRAP_TIMEOUT_MS = 150_000L
         private const val MODE_0700 = 448
     }
 }
