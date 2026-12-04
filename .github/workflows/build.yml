@@ -64,11 +64,13 @@ jobs:
           export GOTOOLCHAIN=auto
           export ANDROID_NDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/ndk/26.3.11579264"
           bin="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          # -checklinkname=0: snowflake's Android interface helper (wlynxg/anet) links net.zoneCache,
+          # the same flag Tor Browser's Android build uses.
           build_ly() { # <abi> <goarch> <goarm> <ndk clang>
             out="$GITHUB_WORKSPACE/app/src/main/jniLibs/$1/liblyrebird.so"
             mkdir -p "$(dirname "$out")"
             GOOS=android GOARCH="$2" GOARM="$3" CGO_ENABLED=1 CC="$bin/$4" go build -trimpath -buildvcs=false \
-              -ldflags "-s -w -buildid=" -o "$out" ./cmd/lyrebird
+              -ldflags "-s -w -buildid= -checklinkname=0" -o "$out" ./cmd/lyrebird
             ls -l "$out"; sha256sum "$out"
           }
           build_ly arm64-v8a arm64 "" aarch64-linux-android24-clang
