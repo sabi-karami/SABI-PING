@@ -291,6 +291,13 @@ private fun TorSettingsPanel(onOpenCountries: () -> Unit) {
                         ) + if (refreshedCount > 0) homeText(" · $refreshedCount refreshed", " · $refreshedCount پل تازه") else "",
                     )
                     // One-tap Moat fetch (direct HTTPS, works before the first Tor bootstrap).
+                    // homeText is @Composable, so the click handler's messages are prepared here.
+                    val moatEmptyMsg = homeText("Moat returned no bridges", "پلی از Moat برنگشت؛ بعداً دوباره امتحان کنید")
+                    val moatAddedFmt = homeText("%d fresh bridge(s) added", "%d پل تازه اضافه شد")
+                    val moatFailMsg = homeText(
+                        "Moat unreachable; connect with another engine first and retry",
+                        "دسترسی به Moat نشد؛ اول با یک موتور دیگر وصل شوید و دوباره امتحان کنید",
+                    )
                     OutlinedButton(
                         onClick = {
                             if (moatBusy) return@OutlinedButton
@@ -304,19 +311,14 @@ private fun TorSettingsPanel(onOpenCountries: () -> Unit) {
                                 fresh.fold(
                                     onSuccess = { lines ->
                                         if (lines.isEmpty()) {
-                                            moatNote = homeText("Moat returned no bridges", "پلی از Moat برنگشت؛ بعداً دوباره امتحان کنید")
+                                            moatNote = moatEmptyMsg
                                         } else {
                                             val merged = (lines + parsedBridges.map { it.raw }).distinctBy { it.lowercase() }
                                             store.save(settings.copy(bridgeLines = merged.joinToString("\n")))
-                                            moatNote = homeText("${lines.size} fresh bridge(s) added", "${lines.size} پل تازه اضافه شد")
+                                            moatNote = moatAddedFmt.replace("%d", lines.size.toString())
                                         }
                                     },
-                                    onFailure = {
-                                        moatNote = homeText(
-                                            "Moat unreachable; connect with another engine first and retry",
-                                            "دسترسی به Moat نشد؛ اول با یک موتور دیگر وصل شوید و دوباره امتحان کنید",
-                                        )
-                                    },
+                                    onFailure = { moatNote = moatFailMsg },
                                 )
                             }
                         },
